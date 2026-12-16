@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{HEAD}}
+</head>
+<body>
+{{NAV}}
+<main id="main">
+  <div class="page-head">
+    <div class="label">Kindly Reply</div>
+    <h1>RSVP</h1>
+    <p id="rsvp-sub">We can't wait to celebrate with you.</p>
+  </div>
+  <section class="section" style="padding-top:28px">
+    <div class="narrow">
+      <div class="card" id="card">
+        <div class="loading-block" id="loading">Loading…</div>
+
+        <div id="closed" class="hidden thanks">
+          <div class="label">RSVP</div>
+          <h2>Replies are closed</h2>
+          <p>The RSVP deadline has passed. If you need to change your reply, please reach out to the couple directly.</p>
+          <div class="btn-row"><a class="btn btn-ghost" href="/">Back to the site</a></div>
+        </div>
+
+        <form id="form" class="hidden" novalidate>
+          <div class="alert info hidden" id="editing-note"></div>
+          <div class="alert err hidden" id="err" role="alert" tabindex="-1"></div>
+
+          <div class="field">
+            <label for="name">Full name <span class="req" aria-hidden="true">*</span></label>
+            <input type="text" id="name" name="name" autocomplete="name" required maxlength="120">
+          </div>
+
+          <div class="field">
+            <span class="flabel" id="att-lbl">Will you be joining us? <span class="req" aria-hidden="true">*</span></span>
+            <div class="choice" role="group" aria-labelledby="att-lbl">
+              <button type="button" class="yes" data-att="yes" aria-pressed="false">Joyfully accepts<small>Can't wait!</small></button>
+              <button type="button" class="no" data-att="no" aria-pressed="false">Regretfully declines<small>We'll be there in spirit</small></button>
+            </div>
+          </div>
+
+          <div id="yes-fields" class="hidden">
+            <div class="field">
+              <span class="flabel" id="party-lbl">Number in your party</span>
+              <div class="stepper" role="group" aria-labelledby="party-lbl">
+                <button type="button" id="minus" aria-label="Fewer guests">−</button>
+                <output id="party" aria-live="polite">1</output>
+                <button type="button" id="plus" aria-label="More guests">+</button>
+              </div>
+              <div class="hint" id="party-hint"></div>
+            </div>
+            <div class="field hidden" id="guests-field">
+              <label for="guestNames">Names of additional guests</label>
+              <textarea id="guestNames" name="guestNames" maxlength="500" rows="2" placeholder="One per line"></textarea>
+            </div>
+            <div class="field hidden" id="meal-field">
+              <label for="meal">Meal choice</label>
+              <select id="meal" name="meal"></select>
+            </div>
+            <div class="field">
+              <label for="dietary">Dietary needs or allergies</label>
+              <input type="text" id="dietary" name="dietary" maxlength="500" placeholder="Optional">
+            </div>
+            <div class="field">
+              <label for="song">Song request</label>
+              <input type="text" id="song" name="song" maxlength="200" placeholder="What gets you on the dance floor?">
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="phone">Mobile phone</label>
+            <input type="tel" id="phone" name="phone" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="(555) 555-1234">
+            <div class="hint">Needed if you'd like text updates about the wedding.</div>
+          </div>
+          <div class="field">
+            <label for="email">Email</label>
+            <input type="email" id="email" name="email" autocomplete="email" maxlength="160" placeholder="Optional">
+          </div>
+          <div class="field">
+            <label for="message">A note for the couple</label>
+            <textarea id="message" name="message" maxlength="2000" rows="3" placeholder="Optional"></textarea>
+          </div>
+          <div class="field">
+            <label class="check" for="smsOptIn">
+              <input type="checkbox" id="smsOptIn" name="smsOptIn">
+              <span><strong>Text me wedding updates</strong>I agree to receive text updates about this wedding. Msg &amp; data rates may apply. Reply STOP to opt out.</span>
+            </label>
+          </div>
+          <button class="btn btn-block" type="submit" id="submit">Send my RSVP</button>
+        </form>
+
+        <div id="thanks" class="hidden thanks" tabindex="-1">
+          <div class="label" id="thanks-label">Thank you</div>
+          <h2 id="thanks-title">Thank you!</h2>
+          <p id="thanks-msg"></p>
+          <div class="edit-box">
+            Need to make a change later? Save this link — it opens your RSVP so you can edit it.
+            <code id="edit-link"></code>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-ghost btn-sm" type="button" id="copy-link">Copy link</button>
+            <a class="btn btn-ghost btn-sm" id="edit-now" href="#">Edit my RSVP</a>
+            <a class="btn btn-sm" href="/">Back to the site</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+{{FOOTER}}
+<script src="/js/common.js?v=1" defer></script>
+<script src="/js/rsvp.js?v=1" defer></script>
+</body>
+</html>

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{HEAD}}
+</head>
+<body>
+{{NAV}}
+<main id="main">
+  <div class="page-head">
+    <div class="label">Moments</div>
+    <h1>Photo Album</h1>
+    <p>Snapped something sweet? Add it to the album so everyone can enjoy it.</p>
+    <div class="btn-row"><button class="btn btn-gold" type="button" id="open-add">Add your photos</button></div>
+  </div>
+  <section class="section" style="padding-top:36px">
+    <div class="wrap" style="max-width:1200px">
+      <div class="grid wide" id="grid" aria-live="polite"></div>
+      <div class="loading-block" id="loading">Loading photos…</div>
+      <p class="empty hidden" id="empty">No photos yet — be the first to share one!</p>
+      <div class="photo-actions"><button class="btn btn-ghost hidden" type="button" id="more">Load more</button></div>
+      <div id="sentinel" aria-hidden="true" style="height:1px"></div>
+    </div>
+  </section>
+</main>
+{{FOOTER}}
+
+<div class="sheet-backdrop" id="backdrop"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+  <button class="sheet-close" type="button" id="sheet-close" aria-label="Close">×</button>
+  <div class="label">Share the love</div>
+  <h2 id="sheet-title">Add photos</h2>
+  <label class="drop" id="drop" for="files">
+    <span id="cam" aria-hidden="true"></span>
+    <strong>Choose photos</strong>
+    <span>From your camera roll — select as many as you like</span>
+  </label>
+  <input class="sr-only" type="file" id="files" accept="image/*" multiple>
+  <ul class="queue" id="queue"></ul>
+  <div class="field">
+    <label for="up-name">Your name</label>
+    <input type="text" id="up-name" maxlength="60" autocomplete="name" placeholder="Optional">
+  </div>
+  <div class="field">
+    <label for="up-caption">Caption</label>
+    <input type="text" id="up-caption" maxlength="200" placeholder="Optional — applies to all selected photos">
+  </div>
+  <div class="alert hidden" id="up-msg" role="status"></div>
+  <button class="btn btn-block" type="button" id="upload" disabled>Upload</button>
+</div>
+
+<div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="Photo viewer">
+  <div class="lb-top">
+    <span id="lb-count"></span>
+    <div class="acts">
+      <a class="ic" id="lb-dl" href="#" aria-label="Download photo"></a>
+      <button type="button" id="lb-close" aria-label="Close viewer"></button>
+    </div>
+  </div>
+  <button class="prev" type="button" id="lb-prev" aria-label="Previous photo"></button>
+  <figure>
+    <div class="stage"><img id="lb-img" alt=""></div>
+    <figcaption><span id="lb-cap"></span><span class="by" id="lb-by"></span></figcaption>
+  </figure>
+  <button class="next" type="button" id="lb-next" aria-label="Next photo"></button>
+</div>
+<script src="/js/common.js?v=1" defer></script>
+<script src="/js/upload.js?v=1" defer></script>
+<script src="/js/photos.js?v=1" defer></script>
+</body>
+</html>

@@ -1,0 +1,802 @@
+'use strict';
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const express = require('express');
+const multer = require('multer');
+
+const db = require('./lib/db');
+const sms = require('./lib/sms');
+const U = require('./lib/util');
+
+const PORT = process.env.PORT || 3000;
+const DEFAULT_PIN = '2026';
+const ADMIN_PIN = (process.env.ADMIN_PIN || '').trim() || DEFAULT_PIN;
+const PIN_IS_DEFAULT = !(process.env.ADMIN_PIN || '').trim();
+const COOKIE = 'wsess';
+const SESSION_DAYS = 30;
+
+const app = express();
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+
+// ---------- basic security headers ----------
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
+    'Content-Security-Policy': [
+      "default-src 'self'",
+      "img-src 'self' data: blob:",
+      "style-src 'self' 'unsafe-inline'",
+      "font-src 'self'",
+      "script-src 'self'",
+      "connect-src 'self'",
+      "frame-ancestors 'self'",
+      "base-uri 'self'",
+      "form-action 'self'",
+    ].join('; '),
+  });
+  next();
+});
+
+app.get('/healthz', (req, res) => res.type('text/plain').send('ok'));
+
+app.use(express.json({ limit: '300kb' }));
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 6 * 1024 * 1024, files: 2, fields: 10 },
+});
+
+// ---------- helpers ----------
+const ip = (req) => req.ip || req.socket.remoteAddress || 'unknown';
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const bad = (res, msg, code = 400) => res.status(code).json({ error: msg });
+
+function baseUrl(req) {
+  const env = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  if (env) return env;
+  return `${req.protocol}://${req.get('host')}`;
+}
+
+function coupleName(c) {
+  const a = (c.brideName || 'Arlene').trim();
+  const b = (c.partnerName || '').trim();
+  return b ? `${a} & ${b}` : a;
+}
+
+function weddingAt(c) {
+  const d = U.zonedToUtc(c.weddingDate, c.weddingTime || '16:00', c.timezone);
+  return d ? d.toISOString() : null;
+}
+
+function rsvpDeadlineAt(c) {
+  if (!c.rsvpDeadline) return null;
+  const d = U.zonedToUtc(c.rsvpDeadline, '23:59', c.timezone);
+  return d ? d.toISOString() : null;
+}
+
+function rsvpIsOpen(c) {
+  if (c.rsvpForceOpen) return true;
+  const dl = rsvpDeadlineAt(c);
+  if (!dl) return true;
+  return Date.now() <= new Date(dl).getTime() + 59 * 1000;
+}
+
+function sniffImage(buf) {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf[0] === 0x89 && buf.slice(1, 4).toString() === 'PNG') return 'image/png';
+  if (buf.slice(0, 4).toString() === 'RIFF' && buf.slice(8, 12).toString() === 'WEBP') return 'image/webp';
+  return null;
+}
+
+// ---------- admin session ----------
+let sessionKey = null;
+async function getSessionKey() {
+  if (sessionKey) return sessionKey;
+  const secret = await db.getSetting('session_secret');
+  sessionKey = crypto.createHash('sha256').update(ADMIN_PIN + ':' + secret).digest();
+  return sessionKey;
+}
+function sign(key, payload) {
+  return crypto.createHmac('sha256', key).update(payload).digest('base64url');
+}
+function parseCookies(req) {
+  const out = {};
+  (req.headers.cookie || '').split(';').forEach((p) => {
+    const i = p.indexOf('=');
+    if (i > 0) out[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim());
+  });
+  return out;
+}
+async function isAdmin(req) {
+  const v = parseCookies(req)[COOKIE];
+  if (!v) return false;
+  const [exp, sig] = v.split('.');
+  if (!exp || !sig || !/^\d+$/.test(exp) || +exp < Date.now()) return false;
+  const expected = sign(await getSessionKey(), 'admin.' + exp);
+  const a = Buffer.from(sig), b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function sameOrigin(req) {
+  const origin = req.get('origin');
+  if (!origin) return true;
+  try { return new URL(origin).host === req.get('host'); } catch { return false; }
+}
+const requireAdmin = wrap(async (req, res, next) => {
+  if (!(await isAdmin(req))) return bad(res, 'Please sign in again.', 401);
+  if (req.method !== 'GET' && !sameOrigin(req)) return bad(res, 'Bad origin', 403);
+  next();
+});
+
+const loginFails = new Map(); // ip -> {count, until}
+function pinMatches(pin) {
+  const a = crypto.createHash('sha256').update(String(pin || '')).digest();
+  const b = crypto.createHash('sha256').update(ADMIN_PIN).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+// ---------- server-rendered HTML shells (title/OG tags for link previews) ----------
+const htmlCache = {};
+function readHtml(name) {
+  if (!htmlCache[name] || process.env.NODE_ENV === 'development') {
+    const v = (f) => fs.readFileSync(path.join(__dirname, 'views', f), 'utf8');
+    htmlCache[name] = v(name)
+      .replace('{{HEAD}}', v('head.part'))
+      .replace('{{NAV}}', v('nav.part'))
+      .replace('{{FOOTER}}', v('footer.part'));
+  }
+  return htmlCache[name];
+}
+async function sendPage(req, res, file, suffix) {
+  const c = await db.getContent();
+  const couple = coupleName(c);
+  const title = (c.siteTitle || couple) + (suffix ? ` · ${suffix}` : '');
+  let dateText = '';
+  const at = weddingAt(c);
+  if (at) {
+    dateText = new Date(at).toLocaleDateString('en-US', { timeZone: c.timezone || 'America/Chicago', month: 'long', day: 'numeric', year: 'numeric' });
+  }
+  const desc = `${couple} are getting married${dateText ? ' on ' + dateText : ''}${c.city ? ' in ' + c.city : ''}. RSVP, details, registry and photos.`;
+  const base = baseUrl(req);
+  const ogImage = c.heroPhotoId ? `${base}/photo/${c.heroPhotoId}/full` : `${base}/og-default.svg`;
+  const html = readHtml(file)
+    .replace(/{{TITLE}}/g, U.escHtml(title))
+    .replace(/{{DESC}}/g, U.escHtml(desc))
+    .replace(/{{OG_IMAGE}}/g, U.escHtml(ogImage))
+    .replace(/{{URL}}/g, U.escHtml(base + req.path));
+  res.set('Cache-Control', 'no-cache').type('html').send(html);
+}
+
+app.get('/', wrap((req, res) => sendPage(req, res, 'index.html')));
+app.get('/rsvp', wrap((req, res) => sendPage(req, res, 'rsvp.html', 'RSVP')));
+app.get('/photos', wrap((req, res) => sendPage(req, res, 'photos.html', 'Photos')));
+app.get('/admin', (req, res) => {
+  res.set('Cache-Control', 'no-store').sendFile(path.join(__dirname, 'views', 'admin.html'));
+});
+
+// Monogram favicon from the couple's initials.
+function monogramSvg(c, size) {
+  const ini = U.initials(c.brideName, c.partnerName);
+  const text = ini.length ? U.escHtml(ini.join('&')) : 'A';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}">` +
+    `<rect width="${size}" height="${size}" rx="${size * 0.22}" fill="#5E6B4E"/>` +
+    `<circle cx="${size / 2}" cy="${size / 2}" r="${size * 0.4}" fill="none" stroke="#B8975A" stroke-width="${size * 0.025}"/>` +
+    `<text x="50%" y="54%" text-anchor="middle" dominant-baseline="middle" font-family="Georgia, 'Times New Roman', serif" ` +
+    `font-size="${ini.length > 1 ? size * 0.32 : size * 0.5}" fill="#FBF8F3" letter-spacing="${size * 0.01}">${text}</text></svg>`;
+}
+app.get('/favicon.svg', wrap(async (req, res) => {
+  const c = await db.getContent();
+  res.set('Cache-Control', 'public, max-age=3600').type('image/svg+xml').send(monogramSvg(c, 64));
+}));
+app.get('/favicon.ico', (req, res) => res.redirect(301, '/favicon.svg'));
+app.get('/og-default.svg', wrap(async (req, res) => {
+  const c = await db.getContent();
+  const couple = U.escHtml(coupleName(c));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="#FBF8F3"/>` +
+    `<rect x="30" y="30" width="1140" height="570" fill="none" stroke="#B8975A" stroke-width="2"/>` +
+    `<text x="600" y="300" text-anchor="middle" font-family="Georgia, serif" font-size="84" fill="#5E6B4E">${couple}</text>` +
+    `<text x="600" y="380" text-anchor="middle" font-family="Georgia, serif" font-size="30" letter-spacing="8" fill="#B8975A">WE'RE GETTING MARRIED</text></svg>`;
+  res.set('Cache-Control', 'public, max-age=3600').type('image/svg+xml').send(svg);
+}));
+
+app.use(express.static(path.join(__dirname, 'public'), {
+  index: false,
+  maxAge: '1h',
+  setHeaders: (res, p) => { if (p.endsWith('.html')) res.set('Cache-Control', 'no-cache'); },
+}));
+
+// ---------- public API ----------
+function publicContent(c) {
+  const out = { ...c };
+  out.couple = coupleName(c);
+  out.initials = U.initials(c.brideName, c.partnerName);
+  out.weddingAt = weddingAt(c);
+  out.rsvpDeadlineAt = rsvpDeadlineAt(c);
+  out.rsvpOpen = rsvpIsOpen(c);
+  out.heroUrl = c.heroPhotoId ? `/photo/${c.heroPhotoId}/full` : null;
+  return out;
+}
+
+app.get('/api/site', wrap(async (req, res) => {
+  const c = await db.getContent();
+  const [updates, photos, count] = await Promise.all([
+    db.q(`SELECT id, body, created_at FROM updates ORDER BY created_at DESC, id DESC LIMIT 30`),
+    db.q(`SELECT id, uploader, caption, width, height FROM photos WHERE kind='album' AND approved ORDER BY id DESC LIMIT 8`),
+    db.q(`SELECT count(*)::int AS n FROM photos WHERE kind='album' AND approved`),
+  ]);
+  res.set('Cache-Control', 'no-cache');
+  res.json({ content: publicContent(c), updates: updates.rows, photos: photos.rows, photoCount: count.rows[0].n });
+}));
+
+const rsvpLimiter = U.rateLimiter({ windowMs: 10 * 60 * 1000, max: 20 });
+const RSVP_FIELDS = 'name, phone, email, attending, party_size, guest_names, meal, dietary, song, message, sms_opt_in, edit_token, updated_at';
+
+function rsvpOut(r) {
+  return {
+    name: r.name, phone: r.phone, email: r.email, attending: r.attending, partySize: r.party_size,
+    guestNames: r.guest_names, meal: r.meal, dietary: r.dietary, song: r.song, message: r.message,
+    smsOptIn: r.sms_opt_in, editToken: r.edit_token, updatedAt: r.updated_at,
+  };
+}
+
+// Shared validation for guest + admin RSVP writes. Returns {error} or {data}.
+function validateRsvp(body, c, { admin = false } = {}) {
+  const b = body || {};
+  const name = U.clampStr(b.name, 120);
+  if (!name) return { error: 'Please enter your full name.' };
+  let phone = null;
+  if (b.phone && String(b.phone).trim()) {
+    phone = U.normalizePhone(b.phone);
+    if (!phone) return { error: 'Please enter a valid 10-digit US phone number (or leave it blank).' };
+  }
+  const email = U.clampStr(b.email, 160);
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: 'That email address doesn\'t look right.' };
+  if (typeof b.attending !== 'boolean') return { error: 'Please let us know if you can attend.' };
+  const max = Math.min(Math.max(parseInt(c.maxParty, 10) || 6, 1), 10);
+  let party = parseInt(b.partySize, 10);
+  if (!b.attending) party = Number.isFinite(party) && party >= 1 ? Math.min(party, admin ? 10 : max) : 1;
+  if (!Number.isFinite(party) || party < 1) party = 1;
+  if (party > (admin ? 10 : max)) return { error: `Party size can be at most ${max}.` };
+  const meals = Array.isArray(c.mealOptions) ? c.mealOptions : [];
+  let meal = U.clampStr(b.meal, 80);
+  if (!b.attending || !meals.length) meal = meal && meals.includes(meal) ? meal : '';
+  else if (meal && !meals.includes(meal)) return { error: 'Please choose a meal from the list.' };
+  const smsOptIn = b.smsOptIn === true;
+  if (smsOptIn && !phone) return { error: 'Add your mobile number so we can text you updates.' };
+  return {
+    data: {
+      name, phone, email, attending: b.attending, party_size: party,
+      guest_names: U.clampStr(b.guestNames, 500),
+      meal,
+      dietary: U.clampStr(b.dietary, 500),
+      song: U.clampStr(b.song, 200),
+      message: U.clampStr(b.message, 2000),
+      sms_opt_in: smsOptIn,
+    },
+  };
+}
+
+app.post('/api/rsvp', wrap(async (req, res) => {
+  if (!rsvpLimiter(ip(req))) return bad(res, 'Too many submissions — please try again in a few minutes.', 429);
+  const c = await db.getContent();
+  if (!rsvpIsOpen(c)) return bad(res, 'RSVPs are closed. Please reach out to the couple directly.', 403);
+  const v = validateRsvp(req.body, c);
+  if (v.error) return bad(res, v.error);
+  const d = v.data;
+  const editToken = typeof req.body.editToken === 'string' ? req.body.editToken.slice(0, 64) : '';
+
+  let target = null;
+  if (editToken) {
+    const r = await db.q(`SELECT id FROM rsvps WHERE edit_token=$1`, [editToken]);
+    target = r.rows[0] || null;
+  }
+  if (!target && d.phone) {
+    const r = await db.q(`SELECT id FROM rsvps WHERE phone=$1`, [d.phone]);
+    target = r.rows[0] || null;
+  }
+  const vals = [d.name, d.phone, d.email, d.attending, d.party_size, d.guest_names, d.meal, d.dietary, d.song, d.message, d.sms_opt_in];
+  let row;
+  try {
+    if (target) {
+      const r = await db.q(
+        `UPDATE rsvps SET name=$1, phone=$2, email=$3, attending=$4, party_size=$5, guest_names=$6, meal=$7,
+           dietary=$8, song=$9, message=$10, sms_opt_in=$11, updated_at=now()
+         WHERE id=$12 RETURNING ${RSVP_FIELDS}`, [...vals, target.id]);
+      row = r.rows[0];
+    } else {
+      const token = crypto.randomBytes(18).toString('base64url');
+      const r = await db.q(
+        `INSERT INTO rsvps(name, phone, email, attending, party_size, guest_names, meal, dietary, song, message, sms_opt_in, edit_token)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING ${RSVP_FIELDS}`, [...vals, token]);
+      row = r.rows[0];
+    }
+  } catch (e) {
+    if (e.code === '23505') return bad(res, 'That phone number is already on another RSVP. Use the edit link you received, or contact the couple.', 409);
+    throw e;
+  }
+  // Opting in again on the site clears a previous STOP.
+  if (d.sms_opt_in && d.phone) await db.q(`DELETE FROM sms_optouts WHERE phone=$1`, [d.phone]);
+  res.json({ ok: true, updated: !!target, rsvp: rsvpOut(row) });
+}));
+
+app.get('/api/rsvp/:token', wrap(async (req, res) => {
+  const r = await db.q(`SELECT ${RSVP_FIELDS} FROM rsvps WHERE edit_token=$1`, [String(req.params.token).slice(0, 64)]);
+  if (!r.rows.length) return bad(res, 'We couldn\'t find that RSVP. You can submit a new one below.', 404);
+  res.set('Cache-Control', 'no-store').json({ rsvp: rsvpOut(r.rows[0]) });
+}));
+
+// Photos
+app.get('/api/photos', wrap(async (req, res) => {
+  const before = parseInt(req.query.before, 10);
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 24, 1), 60);
+  const r = await db.q(
+    `SELECT id, uploader, caption, width, height, created_at FROM photos
+      WHERE kind='album' AND approved ${Number.isFinite(before) ? 'AND id < $2' : ''}
+      ORDER BY id DESC LIMIT $1`,
+    Number.isFinite(before) ? [limit + 1, before] : [limit + 1]
+  );
+  const rows = r.rows.slice(0, limit);
+  res.set('Cache-Control', 'no-cache').json({ photos: rows, more: r.rows.length > limit });
+}));
+
+const photoLimiter = U.rateLimiter({ windowMs: 10 * 60 * 1000, max: 60 });
+async function savePhoto(req, kind, approved) {
+  const full = req.files && req.files.full && req.files.full[0];
+  const thumb = req.files && req.files.thumb && req.files.thumb[0];
+  if (!full) return { error: 'No photo received.' };
+  const mime = sniffImage(full.buffer);
+  if (!mime) return { error: 'That file isn\'t a supported image (JPEG, PNG or WebP).' };
+  const thumbBuf = thumb && sniffImage(thumb.buffer) ? thumb.buffer : full.buffer;
+  const w = parseInt(req.body.width, 10) || null;
+  const h = parseInt(req.body.height, 10) || null;
+  const r = await db.q(
+    `INSERT INTO photos(kind, full_data, thumb_data, mime, width, height, uploader, caption, approved)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, approved`,
+    [kind, full.buffer, thumbBuf, mime, w, h, U.clampStr(req.body.name, 60), U.clampStr(req.body.caption, 200), approved]
+  );
+  return { photo: r.rows[0] };
+}
+const photoFields = upload.fields([{ name: 'full', maxCount: 1 }, { name: 'thumb', maxCount: 1 }]);
+
+app.post('/api/photos', (req, res, next) => {
+  if (!photoLimiter(ip(req))) return bad(res, 'Lots of uploads! Please wait a few minutes and try again.', 429);
+  next();
+}, photoFields, wrap(async (req, res) => {
+  const c = await db.getContent();
+  const out = await savePhoto(req, 'album', !c.photosRequireApproval);
+  if (out.error) return bad(res, out.error);
+  res.json({ ok: true, id: out.photo.id, approved: out.photo.approved });
+}));
+
+app.get('/photo/:id/:size(full|thumb)', wrap(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isFinite(id)) return res.sendStatus(404);
+  const col = req.params.size === 'thumb' ? 'thumb_data' : 'full_data';
+  const r = await db.q(`SELECT ${col} AS data, mime, approved, kind FROM photos WHERE id=$1`, [id]);
+  const p = r.rows[0];
+  if (!p) return res.sendStatus(404);
+  const visible = p.approved || p.kind === 'hero';
+  if (!visible && !(await isAdmin(req))) return res.sendStatus(404);
+  res.set('Cache-Control', visible ? 'public, max-age=604800' : 'private, no-store');
+  if (req.query.download) res.set('Content-Disposition', `attachment; filename="wedding-photo-${id}.jpg"`);
+  res.type(req.params.size === 'thumb' ? sniffImage(p.data) || p.mime : p.mime).send(p.data);
+}));
+
+// Twilio inbound webhook (STOP / START handling)
+const STOP_WORDS = new Set(['STOP', 'STOPALL', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT', 'OPTOUT', 'REVOKE']);
+const START_WORDS = new Set(['START', 'UNSTOP', 'YES', 'OPTIN']);
+app.post('/sms/inbound', express.urlencoded({ extended: false, limit: '50kb' }), wrap(async (req, res) => {
+  const sig = req.get('x-twilio-signature');
+  const urls = [
+    `${baseUrl(req)}/sms/inbound`,
+    `${req.protocol}://${req.get('host')}${req.originalUrl}`,
+    `https://${req.get('host')}${req.originalUrl}`,
+  ];
+  if (!sms.validTwilioSignature(sig, urls, req.body || {})) {
+    console.warn('[sms] inbound signature mismatch');
+    return res.status(403).type('text/plain').send('forbidden');
+  }
+  const word = String((req.body && req.body.Body) || '').trim().toUpperCase().replace(/[^A-Z]/g, '');
+  const phone = U.normalizePhone(req.body && req.body.From);
+  if (phone && STOP_WORDS.has(word)) {
+    await db.q(`INSERT INTO sms_optouts(phone) VALUES ($1) ON CONFLICT (phone) DO UPDATE SET opted_out_at=now()`, [phone]);
+  } else if (phone && START_WORDS.has(word)) {
+    await db.q(`DELETE FROM sms_optouts WHERE phone=$1`, [phone]);
+  }
+  res.type('text/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
+}));
+
+// ---------- admin API ----------
+app.post('/api/admin/login', wrap(async (req, res) => {
+  const key = ip(req);
+  const f = loginFails.get(key);
+  if (f && f.until && f.until > Date.now()) {
+    const mins = Math.ceil((f.until - Date.now()) / 60000);
+    return bad(res, `Too many tries. Try again in ${mins} minute${mins === 1 ? '' : 's'}.`, 429);
+  }
+  if (!pinMatches(req.body && req.body.pin)) {
+    const prev = f && !(f.until && f.until <= Date.now()) ? f.count : 0;
+    const n = prev + 1;
+    loginFails.set(key, { count: n, until: n >= 8 ? Date.now() + 15 * 60 * 1000 : 0 });
+    if (n >= 8) return bad(res, 'Too many tries. Admin is locked for 15 minutes.', 429);
+    return bad(res, `That PIN isn't right. ${8 - n} tries left.`, 401);
+  }
+  loginFails.delete(key);
+  const exp = Date.now() + SESSION_DAYS * 864e5;
+  const val = `${exp}.${sign(await getSessionKey(), 'admin.' + exp)}`;
+  const secure = req.secure ? '; Secure' : '';
+  res.set('Set-Cookie', `${COOKIE}=${val}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${secure}`);
+  res.json({ ok: true });
+}));
+
+app.post('/api/admin/logout', (req, res) => {
+  res.set('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+  res.json({ ok: true });
+});
+
+app.get('/api/admin/me', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store').json({ admin: await isAdmin(req), pinIsDefault: PIN_IS_DEFAULT });
+}));
+
+app.use('/api/admin', requireAdmin);
+app.use('/admin/export.csv', requireAdmin);
+
+app.get('/api/admin/summary', wrap(async (req, res) => {
+  const c = await db.getContent();
+  const r = await db.q(`
+    SELECT
+      (SELECT count(*) FROM rsvps)::int AS rsvps,
+      (SELECT count(*) FROM rsvps WHERE attending)::int AS attending_rsvps,
+      (SELECT coalesce(sum(party_size),0) FROM rsvps WHERE attending)::int AS headcount,
+      (SELECT count(*) FROM rsvps WHERE NOT attending)::int AS declined,
+      (SELECT count(*) FROM rsvps r WHERE sms_opt_in AND phone IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM sms_optouts o WHERE o.phone=r.phone))::int AS opt_ins,
+      (SELECT count(*) FROM photos WHERE kind='album')::int AS photos,
+      (SELECT count(*) FROM photos WHERE kind='album' AND NOT approved)::int AS photos_pending,
+      (SELECT count(*) FROM updates)::int AS updates`);
+  const at = weddingAt(c);
+  res.json({
+    ...r.rows[0],
+    weddingAt: at,
+    daysToGo: at ? Math.ceil((new Date(at).getTime() - Date.now()) / 864e5) : null,
+    couple: coupleName(c),
+    rsvpOpen: rsvpIsOpen(c),
+    rsvpDeadline: c.rsvpDeadline,
+    texting: sms.twilioConfigured(),
+    pinIsDefault: PIN_IS_DEFAULT,
+    siteUrl: baseUrl(req),
+  });
+}));
+
+app.get('/api/admin/rsvps', wrap(async (req, res) => {
+  const r = await db.q(`
+    SELECT r.*, EXISTS (SELECT 1 FROM sms_optouts o WHERE o.phone=r.phone) AS opted_out
+      FROM rsvps r ORDER BY r.updated_at DESC`);
+  res.json({ rsvps: r.rows.map((x) => ({ id: x.id, ...rsvpOut(x), optedOut: x.opted_out, source: x.source, createdAt: x.created_at })) });
+}));
+
+app.post('/api/admin/rsvps', wrap(async (req, res) => {
+  const c = await db.getContent();
+  const v = validateRsvp(req.body, c, { admin: true });
+  if (v.error) return bad(res, v.error);
+  const d = v.data;
+  try {
+    const r = await db.q(
+      `INSERT INTO rsvps(name, phone, email, attending, party_size, guest_names, meal, dietary, song, message, sms_opt_in, edit_token, source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'admin') RETURNING id`,
+      [d.name, d.phone, d.email, d.attending, d.party_size, d.guest_names, d.meal, d.dietary, d.song, d.message, d.sms_opt_in,
+        crypto.randomBytes(18).toString('base64url')]);
+    res.json({ ok: true, id: r.rows[0].id });
+  } catch (e) {
+    if (e.code === '23505') return bad(res, 'Another guest already has that phone number.', 409);
+    throw e;
+  }
+}));
+
+app.put('/api/admin/rsvps/:id', wrap(async (req, res) => {
+  const c = await db.getContent();
+  const v = validateRsvp(req.body, c, { admin: true });
+  if (v.error) return bad(res, v.error);
+  const d = v.data;
+  try {
+    const r = await db.q(
+      `UPDATE rsvps SET name=$1, phone=$2, email=$3, attending=$4, party_size=$5, guest_names=$6, meal=$7,
+         dietary=$8, song=$9, message=$10, sms_opt_in=$11, updated_at=now() WHERE id=$12 RETURNING id`,
+      [d.name, d.phone, d.email, d.attending, d.party_size, d.guest_names, d.meal, d.dietary, d.song, d.message, d.sms_opt_in,
+        parseInt(req.params.id, 10)]);
+    if (!r.rows.length) return bad(res, 'Guest not found.', 404);
+    res.json({ ok: true });
+  } catch (e) {
+    if (e.code === '23505') return bad(res, 'Another guest already has that phone number.', 409);
+    throw e;
+  }
+}));
+
+app.delete('/api/admin/rsvps/:id', wrap(async (req, res) => {
+  await db.q(`DELETE FROM rsvps WHERE id=$1`, [parseInt(req.params.id, 10)]);
+  res.json({ ok: true });
+}));
+
+app.get('/admin/export.csv', wrap(async (req, res) => {
+  const r = await db.q(`
+    SELECT r.*, EXISTS (SELECT 1 FROM sms_optouts o WHERE o.phone=r.phone) AS opted_out
+      FROM rsvps r ORDER BY r.name`);
+  const head = ['Name', 'Attending', 'Party size', 'Additional guests', 'Phone', 'Email', 'Meal', 'Dietary notes',
+    'Song request', 'Message', 'Text updates', 'Replied STOP', 'Added by', 'Submitted', 'Last updated'];
+  const lines = [head.map(U.csvCell).join(',')];
+  for (const x of r.rows) {
+    lines.push([
+      x.name, x.attending ? 'Yes' : 'No', x.party_size, x.guest_names, U.prettyPhone(x.phone), x.email, x.meal,
+      x.dietary, x.song, x.message, x.sms_opt_in ? 'Yes' : 'No', x.opted_out ? 'Yes' : 'No', x.source,
+      new Date(x.created_at).toISOString(), new Date(x.updated_at).toISOString(),
+    ].map(U.csvCell).join(','));
+  }
+  res.set({
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="rsvps-${new Date().toISOString().slice(0, 10)}.csv"`,
+    'Cache-Control': 'no-store',
+  });
+  res.send('\ufeff' + lines.join('\r\n'));
+}));
+
+// Content
+const STR_FIELDS = {
+  siteTitle: 120, brideName: 60, partnerName: 60, city: 120, tagline: 160,
+  ceremonyVenue: 160, ceremonyAddress: 300, receptionVenue: 160, receptionAddress: 300,
+  story: 6000, dressCode: 300, hashtag: 60, travel: 4000,
+};
+function cleanContent(body) {
+  const out = {};
+  const b = body || {};
+  for (const [k, max] of Object.entries(STR_FIELDS)) if (k in b) out[k] = U.clampStr(b[k], max);
+  if ('brideName' in out && !out.brideName) return { error: 'Bride name can\'t be empty.' };
+  for (const k of ['weddingDate', 'rsvpDeadline']) {
+    if (k in b) {
+      const v = String(b[k] || '').trim();
+      if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return { error: `${k === 'weddingDate' ? 'Wedding date' : 'RSVP deadline'} must be a date.` };
+      if (k === 'weddingDate' && !v) return { error: 'Wedding date is required.' };
+      out[k] = v;
+    }
+  }
+  for (const k of ['weddingTime', 'ceremonyTime', 'receptionTime']) {
+    if (k in b) {
+      const v = String(b[k] || '').trim();
+      if (v && !/^\d{1,2}:\d{2}$/.test(v)) return { error: 'Times must look like 16:00.' };
+      out[k] = v;
+    }
+  }
+  if ('timezone' in b) {
+    if (!U.isValidTz(b.timezone)) return { error: 'Unknown time zone.' };
+    out.timezone = String(b.timezone);
+  }
+  if ('maxParty' in b) {
+    const n = parseInt(b.maxParty, 10);
+    if (!(n >= 1 && n <= 10)) return { error: 'Max party size must be between 1 and 10.' };
+    out.maxParty = n;
+  }
+  for (const k of ['rsvpForceOpen', 'photosRequireApproval']) if (k in b) out[k] = b[k] === true;
+  if ('mealOptions' in b) {
+    const arr = Array.isArray(b.mealOptions) ? b.mealOptions : String(b.mealOptions || '').split('\n');
+    out.mealOptions = [...new Set(arr.map((x) => U.clampStr(x, 80)).filter(Boolean))].slice(0, 12);
+  }
+  if ('schedule' in b) {
+    if (!Array.isArray(b.schedule)) return { error: 'Schedule must be a list.' };
+    out.schedule = b.schedule.slice(0, 30).map((x) => ({
+      time: U.clampStr(x && x.time, 40), title: U.clampStr(x && x.title, 120), note: U.clampStr(x && x.note, 400),
+    })).filter((x) => x.time || x.title || x.note);
+  }
+  if ('faq' in b) {
+    if (!Array.isArray(b.faq)) return { error: 'FAQ must be a list.' };
+    out.faq = b.faq.slice(0, 30).map((x) => ({ q: U.clampStr(x && x.q, 300), a: U.clampStr(x && x.a, 2000) }))
+      .filter((x) => x.q || x.a);
+  }
+  if ('registry' in b) {
+    if (!Array.isArray(b.registry)) return { error: 'Registry must be a list.' };
+    const list = [];
+    for (const x of b.registry.slice(0, 30)) {
+      const name = U.clampStr(x && x.name, 100);
+      const url = U.clampStr(x && x.url, 1000);
+      const note = U.clampStr(x && x.note, 300);
+      if (!name && !url && !note) continue;
+      if (!name) return { error: 'Each registry needs a store name.' };
+      if (!U.isHttpUrl(url)) return { error: `The link for "${name}" must start with http:// or https://` };
+      list.push({ name, url, note });
+    }
+    out.registry = list;
+  }
+  return { data: out };
+}
+
+app.get('/api/admin/content', wrap(async (req, res) => {
+  res.json({ content: publicContent(await db.getContent()) });
+}));
+
+app.put('/api/admin/content', wrap(async (req, res) => {
+  const v = cleanContent(req.body);
+  if (v.error) return bad(res, v.error);
+  const c = await db.getContent();
+  const next = { ...c, ...v.data };
+  // Keep the site title in step with the names unless it was customized.
+  if (c.siteTitle === coupleName(c) && (!('siteTitle' in v.data) || v.data.siteTitle === c.siteTitle)) next.siteTitle = coupleName(next);
+  if (!next.siteTitle) next.siteTitle = coupleName(next);
+  await db.setSetting('content', next);
+  res.json({ ok: true, content: publicContent(next) });
+}));
+
+app.post('/api/admin/hero', photoFields, wrap(async (req, res) => {
+  const out = await savePhoto(req, 'hero', true);
+  if (out.error) return bad(res, out.error);
+  const c = await db.getContent();
+  const old = c.heroPhotoId;
+  await db.setSetting('content', { ...c, heroPhotoId: out.photo.id });
+  if (old) await db.q(`DELETE FROM photos WHERE id=$1 AND kind='hero'`, [old]);
+  res.json({ ok: true, heroUrl: `/photo/${out.photo.id}/full` });
+}));
+
+app.delete('/api/admin/hero', wrap(async (req, res) => {
+  const c = await db.getContent();
+  if (c.heroPhotoId) await db.q(`DELETE FROM photos WHERE id=$1 AND kind='hero'`, [c.heroPhotoId]);
+  await db.setSetting('content', { ...c, heroPhotoId: null });
+  res.json({ ok: true });
+}));
+
+// Updates + texting
+function textBody(c, text, url) {
+  return `${coupleName(c)} wedding update: ${text}${url ? ' ' + url : ''}`;
+}
+async function fallbackInfo(message) {
+  const recips = await sms.optedInRecipients();
+  return { message, recipients: recips.map((r) => ({ id: r.id, name: r.name, phone: r.phone })) };
+}
+
+app.get('/api/admin/updates', wrap(async (req, res) => {
+  const r = await db.q(`SELECT id, body, sent_as_text, created_at FROM updates ORDER BY created_at DESC, id DESC`);
+  res.json({ updates: r.rows });
+}));
+
+app.post('/api/admin/updates', wrap(async (req, res) => {
+  const body = U.clampStr(req.body && req.body.body, 600);
+  if (!body) return bad(res, 'Write your update first.');
+  const sendText = req.body.sendText === true;
+  const c = await db.getContent();
+  const configured = sms.twilioConfigured();
+  const r = await db.q(`INSERT INTO updates(body, sent_as_text) VALUES ($1,$2) RETURNING id, body, created_at`,
+    [body, sendText && configured]);
+  const update = r.rows[0];
+  const out = { ok: true, update, texting: configured };
+  if (sendText) {
+    const message = textBody(c, body, baseUrl(req));
+    if (configured) {
+      const recipients = await sms.optedInRecipients();
+      out.batchId = await sms.startBatch({ kind: 'update', message, updateId: update.id, recipients });
+      out.recipientCount = recipients.length;
+    } else {
+      out.fallback = await fallbackInfo(message);
+    }
+  }
+  res.json(out);
+}));
+
+app.delete('/api/admin/updates/:id', wrap(async (req, res) => {
+  await db.q(`DELETE FROM updates WHERE id=$1`, [parseInt(req.params.id, 10)]);
+  res.json({ ok: true });
+}));
+
+app.get('/api/admin/sms/recipients', wrap(async (req, res) => {
+  const c = await db.getContent();
+  const text = U.clampStr(req.query.text, 600);
+  res.json({ texting: sms.twilioConfigured(), ...(await fallbackInfo(text ? textBody(c, text, baseUrl(req)) : '')) });
+}));
+
+app.post('/api/admin/sms/blast', wrap(async (req, res) => {
+  const text = U.clampStr(req.body && req.body.message, 600);
+  if (!text) return bad(res, 'Write your message first.');
+  const c = await db.getContent();
+  const message = textBody(c, text, req.body.includeLink === false ? '' : baseUrl(req));
+  if (!sms.twilioConfigured()) return res.json({ ok: true, texting: false, fallback: await fallbackInfo(message) });
+  const recipients = await sms.optedInRecipients();
+  const batchId = await sms.startBatch({ kind: 'blast', message, recipients });
+  res.json({ ok: true, texting: true, batchId, recipientCount: recipients.length });
+}));
+
+app.post('/api/admin/sms/test', wrap(async (req, res) => {
+  if (!sms.twilioConfigured()) return bad(res, 'Texting isn\'t connected yet.');
+  const phone = U.normalizePhone(req.body && req.body.phone);
+  if (!phone) return bad(res, 'Enter a valid 10-digit US mobile number.');
+  const c = await db.getContent();
+  try {
+    await sms.sendOne(phone, `${coupleName(c)}: this is a test text from your wedding site. ${baseUrl(req)}`);
+    res.json({ ok: true });
+  } catch (e) {
+    bad(res, 'Twilio said: ' + e.message, 502);
+  }
+}));
+
+app.get('/api/admin/sms/batches', wrap(async (req, res) => {
+  const r = await db.q(`SELECT * FROM sms_batches ORDER BY id DESC LIMIT 50`);
+  res.json({ batches: r.rows });
+}));
+
+app.get('/api/admin/sms/batches/:id', wrap(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const b = await db.q(`SELECT * FROM sms_batches WHERE id=$1`, [id]);
+  if (!b.rows.length) return bad(res, 'Not found', 404);
+  const l = await db.q(`SELECT id, name, phone, status, error, created_at FROM sms_log WHERE batch_id=$1 ORDER BY id`, [id]);
+  res.json({ batch: b.rows[0], log: l.rows });
+}));
+
+app.get('/api/admin/sms/optouts', wrap(async (req, res) => {
+  const r = await db.q(`SELECT o.phone, o.opted_out_at, r.name FROM sms_optouts o LEFT JOIN rsvps r ON r.phone=o.phone ORDER BY o.opted_out_at DESC`);
+  res.json({ optouts: r.rows });
+}));
+
+// Photos admin
+app.get('/api/admin/photos', wrap(async (req, res) => {
+  const r = await db.q(`SELECT id, uploader, caption, approved, width, height, created_at FROM photos WHERE kind='album' ORDER BY id DESC`);
+  res.json({ photos: r.rows });
+}));
+app.put('/api/admin/photos/:id', wrap(async (req, res) => {
+  await db.q(`UPDATE photos SET approved=$1 WHERE id=$2 AND kind='album'`, [req.body.approved === true, parseInt(req.params.id, 10)]);
+  res.json({ ok: true });
+}));
+app.delete('/api/admin/photos/:id', wrap(async (req, res) => {
+  await db.q(`DELETE FROM photos WHERE id=$1 AND kind='album'`, [parseInt(req.params.id, 10)]);
+  res.json({ ok: true });
+}));
+app.post('/api/admin/photos', photoFields, wrap(async (req, res) => {
+  const out = await savePhoto(req, 'album', true);
+  if (out.error) return bad(res, out.error);
+  res.json({ ok: true, id: out.photo.id });
+}));
+
+app.get('/api/admin/settings', wrap(async (req, res) => {
+  const set = (k) => !!(process.env[k] && String(process.env[k]).trim());
+  res.json({
+    env: [
+      { name: 'ADMIN_PIN', set: set('ADMIN_PIN'), note: set('ADMIN_PIN') ? 'Custom PIN in use' : 'Not set — using default PIN 2026' },
+      { name: 'DATABASE_URL', set: set('DATABASE_URL'), note: set('DATABASE_URL') ? 'Connected' : 'Not set — using local default' },
+      { name: 'TWILIO_ACCOUNT_SID', set: set('TWILIO_ACCOUNT_SID'), note: 'Optional — for automatic texts' },
+      { name: 'TWILIO_AUTH_TOKEN', set: set('TWILIO_AUTH_TOKEN'), note: 'Optional — for automatic texts' },
+      { name: 'TWILIO_FROM_NUMBER', set: set('TWILIO_FROM_NUMBER'), note: 'Optional — Twilio number like +19565551234' },
+      { name: 'PUBLIC_URL', set: set('PUBLIC_URL'), note: set('PUBLIC_URL') ? process.env.PUBLIC_URL : 'Optional — link used in texts' },
+    ],
+    texting: sms.twilioConfigured(),
+    pinIsDefault: PIN_IS_DEFAULT,
+    siteUrl: baseUrl(req),
+    webhookUrl: `${baseUrl(req)}/sms/inbound`,
+  });
+}));
+
+// ---------- errors ----------
+app.use('/api', (req, res) => bad(res, 'Not found', 404));
+app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+  if (err instanceof multer.MulterError) {
+    const msg = err.code === 'LIMIT_FILE_SIZE' ? 'That photo is too large (6 MB max).' : 'Upload problem: ' + err.message;
+    return bad(res, msg, 413);
+  }
+  if (err.type === 'entity.too.large') return bad(res, 'That request is too large.', 413);
+  if (err.type === 'entity.parse.failed') return bad(res, 'Bad request.', 400);
+  console.error('[error]', req.method, req.path, err);
+  if (res.headersSent) return;
+  bad(res, 'Something went wrong on our end. Please try again.', 500);
+});
+app.use((req, res) => res.status(404).type('html').send(
+  '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not found</title>' +
+  '<body style="font-family:Georgia,serif;background:#FBF8F3;color:#333;text-align:center;padding:4rem 1rem">' +
+  '<h1 style="font-weight:400;color:#5E6B4E">Page not found</h1><p><a href="/" style="color:#B8975A">Back to the wedding site</a></p>'));
+
+db.init()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`Wedding site listening on :${PORT}${PIN_IS_DEFAULT ? ' (WARNING: ADMIN_PIN not set, using default)' : ''}`);
+    });
+  })
+  .catch((e) => {
+    console.error('Failed to initialize database:', e);
+    process.exit(1);
+  });

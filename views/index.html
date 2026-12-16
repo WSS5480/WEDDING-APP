@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{HEAD}}
+</head>
+<body>
+{{NAV}}
+<main id="main">
+  <section class="hero" id="top" aria-label="Welcome">
+    <div class="hero-photo" id="hero-photo" aria-hidden="true"></div>
+    <div class="hero-inner">
+      <div class="monogram" id="monogram" aria-hidden="true"></div>
+      <div class="label" id="hero-tagline">We are getting married</div>
+      <h1 id="hero-names"><span class="sr-only">Loading</span></h1>
+      <div class="hero-rule" aria-hidden="true"><span></span></div>
+      <div class="hero-date" id="hero-date"></div>
+      <div class="label hero-city" id="hero-city"></div>
+      <div class="countdown" id="countdown" aria-live="off"></div>
+      <div class="hero-actions">
+        <a class="btn" href="/rsvp" id="hero-rsvp">RSVP</a>
+        <a class="btn btn-ghost" href="#details">The Details</a>
+      </div>
+    </div>
+    <div class="scroll-cue" aria-hidden="true"></div>
+  </section>
+
+  <section class="section" id="story">
+    <div class="narrow">
+      <div class="section-head reveal">
+        <div class="label">Our Story</div>
+        <h2>The Announcement</h2>
+        <div class="ornament" aria-hidden="true" data-ornament></div>
+      </div>
+      <div class="story reveal" id="story-text"></div>
+    </div>
+  </section>
+
+  <section class="section alt" id="updates">
+    <div class="narrow">
+      <div class="section-head reveal">
+        <div class="label">News from the couple</div>
+        <h2>Updates</h2>
+        <div class="ornament" aria-hidden="true" data-ornament></div>
+      </div>
+      <ul class="updates" id="updates-list"></ul>
+      <div class="more-link hidden" id="updates-more"><button class="btn btn-ghost btn-sm" type="button">Show older updates</button></div>
+      <p class="empty hidden" id="updates-empty">No updates yet — check back soon.</p>
+    </div>
+  </section>
+
+  <section class="section" id="details">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <div class="label">Where &amp; When</div>
+        <h2>The Details</h2>
+        <div class="ornament" aria-hidden="true" data-ornament></div>
+      </div>
+      <div class="events" id="events"></div>
+      <div class="facts" id="facts"></div>
+
+      <div id="schedule-wrap" class="hidden">
+        <div class="subhead reveal"><div class="label">The Day</div><h3>Schedule</h3></div>
+        <div class="narrow reveal"><ul class="timeline" id="schedule"></ul></div>
+      </div>
+
+      <div id="faq-wrap" class="hidden">
+        <div class="subhead reveal"><div class="label">Good to know</div><h3>Questions &amp; Answers</h3></div>
+        <div class="narrow faq reveal" id="faq"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section alt" id="rsvp">
+    <div class="narrow rsvp-cta reveal">
+      <div class="label">Kindly Reply</div>
+      <h2 style="font-size:clamp(38px,9vw,56px);font-weight:300;margin:10px 0 16px">RSVP</h2>
+      <p class="big" id="rsvp-line"></p>
+      <a class="btn btn-gold" href="/rsvp" id="rsvp-btn">Reply Now</a>
+    </div>
+  </section>
+
+  <section class="section" id="registry">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <div class="label">With Gratitude</div>
+        <h2>Registry</h2>
+        <div class="ornament" aria-hidden="true" data-ornament></div>
+        <p id="registry-intro" style="color:var(--muted);margin:18px auto 0;max-width:520px">Your presence is the greatest gift. For those who have asked, we're registered at the places below.</p>
+      </div>
+      <div class="registry" id="registry-list"></div>
+    </div>
+  </section>
+
+  <section class="section alt" id="photos">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <div class="label">Moments</div>
+        <h2>Photo Album</h2>
+        <div class="ornament" aria-hidden="true" data-ornament></div>
+      </div>
+      <div class="grid wide" id="photo-grid"></div>
+      <p class="empty hidden" id="photos-empty">Be the first to share a photo!</p>
+      <div class="photo-actions">
+        <a class="btn" href="/photos" id="photos-all">See all photos</a>
+        <a class="btn btn-ghost" href="/photos#add">Add your photos</a>
+      </div>
+    </div>
+  </section>
+</main>
+{{FOOTER}}
+<script src="/js/common.js?v=1" defer></script>
+<script src="/js/home.js?v=1" defer></script>
+</body>
+</html>

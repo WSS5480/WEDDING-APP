@@ -1,0 +1,6 @@
+<footer class="footer">
+  <div class="names" data-footer-names>Arlene</div>
+  <div class="label" data-footer-date style="margin-top:10px"></div>
+  <div class="tag" data-hashtag></div>
+  <div class="small">Made with love · <a href="/rsvp">RSVP</a> · <a href="/photos">Photos</a></div>
+</footer>

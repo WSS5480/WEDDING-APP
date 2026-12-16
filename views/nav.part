@@ -1,0 +1,25 @@
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="/" data-brand>Arlene</a>
+    <nav aria-label="Main">
+      <ul class="nav-links">
+        <li><a href="/#story">Our Story</a></li>
+        <li><a href="/#updates">Updates</a></li>
+        <li><a href="/#details">Details</a></li>
+        <li><a href="/#registry">Registry</a></li>
+        <li><a href="/photos" data-nav="photos">Photos</a></li>
+        <li><a href="/rsvp" class="nav-cta" data-nav="rsvp">RSVP</a></li>
+      </ul>
+    </nav>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="mobile-menu"><span class="bars" aria-hidden="true"></span>Menu</button>
+  </div>
+</header>
+<div class="mobile-menu" id="mobile-menu">
+  <a href="/#story">Our Story</a>
+  <a href="/#updates">Updates</a>
+  <a href="/#details">Details</a>
+  <a href="/rsvp">RSVP</a>
+  <a href="/#registry">Registry</a>
+  <a href="/photos">Photos</a>
+</div>
