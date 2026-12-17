@@ -252,3 +252,6 @@ ol.steps li { margin-bottom: 8px; }
 .chip:hover { border-color: var(--gold); }
 .implog { max-height: 220px; overflow: auto; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; background: var(--ivory); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; overflow-wrap: anywhere; }
 .pills .pill.wrap { white-space: normal; text-align: left; line-height: 1.4; padding: 5px 12px; border-radius: 12px; }
+
+/* Admin uses its own pull-to-refresh (common.js); stop the browser's so a pull never refreshes twice. */
+html, body { overscroll-behavior-y: contain; }

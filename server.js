@@ -954,7 +954,7 @@ app.get('/api/admin/photos', wrap(async (req, res) => {
     return res.json({ photos: r.rows });
   }
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 24, 1), 60);
-  const before = parseInt(req.query.before, 10);
+  const before = Math.min(parseInt(req.query.before, 10), 2147483647); // int4 id: bigger would make Postgres throw (500)
   const r = await db.q(
     `SELECT id, uploader, caption, approved, width, height FROM photos
       WHERE kind='album' ${Number.isFinite(before) ? 'AND id < $2' : ''} ORDER BY id DESC LIMIT $1`,

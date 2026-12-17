@@ -209,11 +209,12 @@
   // the default is a full reload.
   let refreshFn = null;
   function setRefresh(fn) { refreshFn = fn; }
+  // Owner decision 2026-12-16 ("Both"): custom pull-to-refresh on admin AND the guest pages, on any touch
+  // device (browser tab or home screen). The browser's own pull-refresh is turned off (overscroll-behavior in
+  // style.css/admin.css) so one pull never refreshes twice.
   function ptrWanted() {
     try { if (localStorage.getItem('ptr') === 'on') return true; } catch { /* ignore */ }
-    const standalone = window.navigator.standalone === true ||
-      (window.matchMedia && (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches));
-    return !!standalone && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+    return 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   }
   // Is something open on top of the page (modal, lightbox, upload sheet, menu) that owns the touch?
   function overlayOpen() {
@@ -229,8 +230,14 @@
     }
     return false;
   }
+  // Has the visitor typed into a form that is still showing? (default refresh = reload would lose it)
+  let typedIn = null;
+  function formTyped() {
+    return !!(typedIn && typedIn.isConnected && typedIn.offsetParent !== null);
+  }
   function initPullRefresh() {
     if (!ptrWanted()) return;
+    document.addEventListener('input', (e) => { const f = e.target.closest && e.target.closest('form'); if (f) typedIn = f; }, true);
     const THRESHOLD = 70; // px the indicator must travel before letting go refreshes
     const MAX = 110;
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -259,7 +266,9 @@
       if (!active) {
         if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { y0 = null; return; } // sideways swipe: not ours
         if (dy < 0 || !atTop()) { y0 = null; return; } // scrolling up / page moved: not ours
-        if (dy < 8) return;
+        // At the top, a downward drag has nothing to scroll: claim it from the first pixel so iPhone Safari
+        // (which ignores overscroll-behavior on older iOS) never starts its own refresh as well.
+        if (dy < 8) { if (dy > 0 && e.cancelable) e.preventDefault(); return; }
         active = true;
         ind.classList.add('dragging');
       }
@@ -277,7 +286,10 @@
       draw(THRESHOLD);
       live.textContent = 'Refreshing…';
       try {
-        if (refreshFn) { await refreshFn(); live.textContent = 'Updated.'; } else { location.reload(); return; }
+        if (refreshFn) { await refreshFn(); live.textContent = 'Updated.'; } else if (formTyped()) {
+          // A reload would wipe what a guest typed (e.g. a half-filled RSVP), so don't.
+          toast('Finish (or send) the form first, then pull to refresh.'); live.textContent = '';
+        } else { location.reload(); return; }
       } catch { live.textContent = ''; }
       await new Promise((r) => setTimeout(r, still ? 0 : 250));
       busyNow = false;

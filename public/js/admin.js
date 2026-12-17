@@ -998,7 +998,7 @@
         }, 'btn btn-sm');
         clear(pv).append(
           el('div', { class: kind === 'hero' ? 'pk-prev hero' : 'pk-prev' }, el('img', { src: `/photo/${p.id}/full`, alt: p.caption || 'Selected photo' })),
-          p.caption ? el('p', { class: 'small muted' }, p.caption) : null,
+          el('p', { class: 'small muted' + (p.caption ? '' : ' hidden') }, p.caption || ''), // DOM append(null) would print "null"
           el('div', { class: 'pk-acts' }, btn('All photos', () => { pv.classList.add('hidden'); listView.classList.remove('hidden'); if (box) box.scrollTop = y; }, 'btn btn-ghost btn-sm'), use));
         listView.classList.add('hidden');
         pv.classList.remove('hidden');
@@ -1008,6 +1008,10 @@
       const bg = document.querySelector('.modal-bg:last-of-type');
       const box = bg && bg.querySelector('.modal');
       if (box) box.classList.add('modal-wide');
+      // modal() tries to focus the first button, which here is the still-hidden "Load more" — so focus Cancel,
+      // or Escape (handled on the dialog) wouldn't close the picker.
+      const cancelBtn = box && box.querySelector('.m-acts button');
+      if (cancelBtn) cancelBtn.focus();
       // resolve null when closed any other way (Cancel, backdrop, Escape)
       const mo = new MutationObserver(() => { if (bg && !bg.isConnected) { mo.disconnect(); finish(null); } });
       mo.observe(document.body, { childList: true });

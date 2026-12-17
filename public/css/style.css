@@ -463,3 +463,6 @@ body.has-watermark main .label:not(.hero.has-photo .label) { color: color-mix(in
 .ptr.still, .ptr.still .ptr-arrow { transition: none; }
 .ptr.still.spin .ptr-arrow { animation: none; border-right-color: currentColor; opacity: .7; }
 @keyframes ptr-spin { to { transform: rotate(360deg); } }
+
+/* Site uses its own pull-to-refresh (common.js); stop the browser's so a pull never refreshes twice. */
+html, body { overscroll-behavior-y: contain; }
