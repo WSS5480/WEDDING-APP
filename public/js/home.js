@@ -5,7 +5,8 @@
 
   function renderHero(c) {
     const hero = document.querySelector('.hero');
-    if (c.heroUrl) {
+    // Banner style only; in "see-through" style the cover photo is the faint page background (common.js).
+    if (c.heroUrl && c.heroBanner !== false) {
       hero.classList.add('has-photo');
       $('hero-photo').style.backgroundImage = `url("${c.heroUrl.replace(/"/g, '')}")`;
     }

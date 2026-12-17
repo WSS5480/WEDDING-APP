@@ -255,3 +255,9 @@ ol.steps li { margin-bottom: 8px; }
 
 /* Admin uses its own pull-to-refresh (common.js); stop the browser's so a pull never refreshes twice. */
 html, body { overscroll-behavior-y: contain; }
+
+/* hero "see-through background" preview + note on the watermark panel */
+.hero-prev.see { position: relative; overflow: hidden; text-align: center; }
+.wm-note { color: #3F4A33; background: #EEF2E6; border: 1px solid #D3DCC4; border-radius: 10px; padding: 8px 12px; margin-bottom: 10px; font-size: 14px; }
+.hero-ctl { margin-top: 16px; }
+.hero-prev.see .wm-sample span { font-family: var(--sans); font-size: 14px; line-height: 1.4; display: block; }

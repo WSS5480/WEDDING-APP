@@ -228,10 +228,10 @@ app.use(express.static(path.join(__dirname, 'public'), {
 }));
 
 // ---------- public API ----------
-const WM_MIN = 0.03, WM_MAX = 0.30, WM_DEFAULT = 0.10;
-function wmOpacity(v) {
+const WM_MIN = 0.03, WM_MAX = 0.30, WM_DEFAULT = 0.10, HERO_BG_DEFAULT = 0.12;
+function wmOpacity(v, def = WM_DEFAULT) {
   const n = Number(v);
-  if (!Number.isFinite(n)) return WM_DEFAULT;
+  if (!Number.isFinite(n)) return def;
   return Math.round(Math.min(WM_MAX, Math.max(WM_MIN, n)) * 100) / 100;
 }
 function publicContent(c) {
@@ -246,6 +246,15 @@ function publicContent(c) {
   out.watermarkUrl = c.watermarkPhotoId ? `/photo/${c.watermarkPhotoId}/full?v=${c.watermarkPhotoId}` : null;
   out.watermarkOpacity = wmOpacity(c.watermarkOpacity);
   out.watermarkStyle = c.watermarkStyle === 'scroll' ? 'scroll' : 'fixed';
+  // Cover photo style: 'banner' (default) or 'background' = the hero photo faint + fixed behind every page.
+  out.heroStyle = c.heroStyle === 'background' ? 'background' : 'banner';
+  out.heroBgOpacity = wmOpacity(c.heroBgOpacity, HERO_BG_DEFAULT);
+  const heroBg = out.heroStyle === 'background' && !!c.heroPhotoId;
+  out.heroBanner = !!c.heroPhotoId && !heroBg; // home shows the big photo banner only in banner style
+  // The one background layer every public page draws. See-through cover photo wins over a separate watermark.
+  out.background = heroBg
+    ? { url: `/photo/${c.heroPhotoId}/full?v=${c.heroPhotoId}`, opacity: out.heroBgOpacity, style: 'fixed', source: 'hero' }
+    : out.watermarkUrl ? { url: out.watermarkUrl, opacity: out.watermarkOpacity, style: out.watermarkStyle, source: 'watermark' } : null;
   out.colors = theme.normalize(c.colors);
   out.colorsDefault = theme.DEFAULT_COLORS;
   out.theme = theme.themeVars(c.colors);
@@ -648,6 +657,15 @@ function cleanContent(body) {
   if ('watermarkStyle' in b) {
     if (!['fixed', 'scroll'].includes(b.watermarkStyle)) return { error: 'Unknown watermark style.' };
     out.watermarkStyle = b.watermarkStyle;
+  }
+  if ('heroStyle' in b) {
+    if (!['banner', 'background'].includes(b.heroStyle)) return { error: 'Unknown cover photo style.' };
+    out.heroStyle = b.heroStyle;
+  }
+  if ('heroBgOpacity' in b) {
+    const n = typeof b.heroBgOpacity === 'number' ? b.heroBgOpacity : NaN;
+    if (!Number.isFinite(n) || n < WM_MIN - 1e-9 || n > WM_MAX + 1e-9) return { error: 'Cover background strength must be between 3% and 30%.' };
+    out.heroBgOpacity = wmOpacity(n, HERO_BG_DEFAULT);
   }
   if ('mealOptions' in b) {
     const arr = Array.isArray(b.mealOptions) ? b.mealOptions : String(b.mealOptions || '').split('\n');

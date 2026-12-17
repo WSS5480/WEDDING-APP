@@ -606,11 +606,35 @@
     v.append(panel('Questions & answers', null, faqBox, btn('+ Add question', () => { faq.push({ q: '', a: '' }); drawFaq(); mark(); }, 'btn-link')));
 
     // Hero photo (saves immediately)
+    let syncWmNote = null; // set by the watermark panel below
+    let heroPal = c.colors || {}; // becomes the live color picker values once that panel is built
+    const hs = { style: c.heroStyle === 'background' ? 'background' : 'banner', opacity: Number(c.heroBgOpacity) || 0.12 };
     const prev = el('div', { class: 'hero-prev' });
-    const setPrev = (url) => { prev.style.backgroundImage = url ? `url("${url}")` : ''; prev.textContent = url ? '' : 'No photo — an elegant monogram is shown instead'; };
-    setPrev(c.heroUrl);
+    const hlayer = el('div', { class: 'wm-layer' });
+    const hsample = el('div', { class: 'wm-sample' }, el('b', null, c.couple || 'The couple'), el('span', null, 'Names, date and countdown sit on the page, photo faint behind.'));
+    // Banner: plain photo preview. See-through: the photo faint behind sample text on the page color (like the site).
+    function drawHeroPrev() {
+      const url = c.heroUrl;
+      const see = hs.style === 'background' && !!url;
+      prev.classList.toggle('see', see);
+      if (see) {
+        const pal = heroPal;
+        prev.style.backgroundImage = '';
+        prev.style.background = pal.background || '';
+        prev.style.color = pal.text || '';
+        hlayer.style.backgroundImage = `url("${url.replace(/"/g, '')}")`;
+        hlayer.style.opacity = String(hs.opacity);
+        clear(prev).append(hlayer, hsample);
+      } else {
+        prev.style.background = ''; prev.style.color = '';
+        clear(prev);
+        prev.style.backgroundImage = url ? `url("${url.replace(/"/g, '')}")` : '';
+        prev.textContent = url ? '' : 'No photo — an elegant monogram is shown instead';
+      }
+    }
+    const setPrev = (url) => { c.heroUrl = url; drawHeroPrev(); syncHeroCtl(); hlbl.textContent = url ? 'Replace photo' : 'Upload photo'; };
     const file = el('input', { type: 'file', accept: 'image/*', class: 'sr-only', id: 'hero-file' });
-    const status = el('div', { class: 'small muted' });
+    const status = el('div', { class: 'small muted', role: 'status' });
     file.addEventListener('change', async () => {
       const fl = file.files[0];
       if (!fl) return;
@@ -621,7 +645,6 @@
         const out = await Uploader.send('/api/admin/hero', r, {}, (p) => { status.textContent = `Uploading… ${Math.round(p * 100)}%`; });
         setPrev(out.heroUrl);
         status.textContent = 'Hero photo updated.';
-        c.heroUrl = out.heroUrl;
         rm.classList.remove('hidden');
       } catch (e) { status.textContent = e.message; }
       file.value = '';
@@ -634,15 +657,58 @@
     const heroPick = btn('Choose from album', async () => {
       const out = await pickFromAlbum('hero');
       if (!out) return;
-      setPrev(out.heroUrl); c.heroUrl = out.heroUrl; status.textContent = 'Hero photo updated.'; rm.classList.remove('hidden');
+      setPrev(out.heroUrl); status.textContent = 'Hero photo updated.'; rm.classList.remove('hidden');
     }, 'btn btn-ghost btn-sm');
-    v.append(panel('Hero photo', 'The big photo at the top of the site. Landscape photos look best. Saves right away.', prev, file,
-      el('div', { class: 'acts', style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, el('label', { for: 'hero-file', class: 'btn btn-sm', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, c.heroUrl ? 'Replace photo' : 'Upload photo'), heroPick, rm), status));
+    // Cover photo style: Banner (default) / See-through background (saves right away)
+    let hTimer = null;
+    const saveHero = (fields) => {
+      clearTimeout(hTimer);
+      hTimer = setTimeout(async () => {
+        try {
+          const out = await aapi('/api/admin/content', { method: 'PUT', json: fields });
+          if (out && out.content) { c.heroStyle = out.content.heroStyle; c.heroBgOpacity = out.content.heroBgOpacity; }
+          status.textContent = 'Saved.';
+        } catch (e) { status.textContent = e.message; }
+      }, 350);
+    };
+    const hpct = el('output', { class: 'wm-pct' }, Math.round(hs.opacity * 100) + '%');
+    const hslider = el('input', { type: 'range', min: 3, max: 30, step: 1, value: Math.round(hs.opacity * 100), 'aria-label': 'Cover background strength', class: 'range' });
+    hslider.addEventListener('input', () => { hs.opacity = Number(hslider.value) / 100; hpct.textContent = hslider.value + '%'; drawHeroPrev(); saveHero({ heroBgOpacity: hs.opacity }); });
+    const hStrength = el('div', { class: 'field' }, el('div', { class: 'flabel' }, 'Strength ', hpct), hslider,
+      el('div', { class: 'hint' }, '3% is a whisper, 30% is bold. 12% is a good start.'));
+    const hstyleSel = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Cover photo style' });
+    const hstyleBtns = [['banner', 'Banner'], ['background', 'See-through background']].map(([val, label]) => el('button', {
+      type: 'button', role: 'radio', 'aria-checked': String(hs.style === val), 'data-val': val,
+      onclick: () => {
+        if (hs.style === val) return;
+        hs.style = val; c.heroStyle = val;
+        syncHeroCtl(); drawHeroPrev();
+        saveHero({ heroStyle: val });
+      },
+    }, label));
+    hstyleSel.append(...hstyleBtns);
+    const hstyleHint = el('div', { class: 'hint' });
+    function syncHeroCtl() {
+      hstyleBtns.forEach((x) => x.setAttribute('aria-checked', String(x.dataset.val === hs.style)));
+      hStrength.classList.toggle('hidden', hs.style !== 'background');
+      hstyleHint.textContent = hs.style === 'background'
+        ? (c.heroUrl ? 'The cover photo stays still behind every page, faint like a watermark. The top of the home page shows the names, date and countdown on the page colors.' : 'Add a cover photo to use it as the background.')
+        : 'Big photo across the top of the home page.';
+      if (typeof syncWmNote === 'function') syncWmNote();
+    }
+    const hlbl = el('label', { for: 'hero-file', class: 'btn btn-sm', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, c.heroUrl ? 'Replace photo' : 'Upload photo');
+    syncHeroCtl();
+    drawHeroPrev();
+    v.append(panel('Hero photo', 'The cover photo of the site. Landscape photos look best. Saves right away.', prev, file,
+      el('div', { class: 'acts', style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, hlbl, heroPick, rm),
+      el('div', { class: 'wm-ctl hero-ctl' }, el('div', { class: 'field' }, el('div', { class: 'flabel' }, 'Cover photo style'), hstyleSel, hstyleHint), hStrength),
+      status));
 
 
     // ---------- wedding colors (saved with "Save changes") ----------
     const DEF = c.colorsDefault;
     const col = { ...c.colors };
+    heroPal = col;
     const COLOR_FIELDS = [
       ['primary', 'Primary', 'Buttons, headings, footer'],
       ['accent', 'Accent', 'Lines, ornaments, small labels'],
@@ -676,19 +742,20 @@
       COLOR_FIELDS.forEach(([k]) => { pickers[k].pick.value = col[k].toLowerCase(); pickers[k].hex.value = col[k]; pickers[k].hex.classList.remove('bad'); });
       drawSwatch();
       if (typeof drawW === 'function') drawW();
+      drawHeroPrev();
       mark();
     }
     const rows = el('div', { class: 'crows' });
     COLOR_FIELDS.forEach(([k, name, hint]) => {
       const pick = el('input', { type: 'color', value: col[k].toLowerCase(), 'aria-label': `${name} color picker` });
       const hex = el('input', { type: 'text', value: col[k], maxlength: 7, spellcheck: 'false', autocapitalize: 'characters', 'aria-label': `${name} hex value`, class: 'hexin' });
-      pick.addEventListener('input', () => { col[k] = pick.value.toUpperCase(); hex.value = col[k]; hex.classList.remove('bad'); drawSwatch(); drawW(); mark(); });
+      pick.addEventListener('input', () => { col[k] = pick.value.toUpperCase(); hex.value = col[k]; hex.classList.remove('bad'); drawSwatch(); drawW(); drawHeroPrev(); mark(); });
       hex.addEventListener('input', () => {
         let x = hex.value.trim();
         if (x && x[0] !== '#') x = '#' + x;
         const ok = /^#[0-9a-fA-F]{6}$/.test(x);
         hex.classList.toggle('bad', !ok);
-        if (ok) { col[k] = x.toUpperCase(); pick.value = x.toLowerCase(); drawSwatch(); drawW(); mark(); }
+        if (ok) { col[k] = x.toUpperCase(); pick.value = x.toLowerCase(); drawSwatch(); drawW(); drawHeroPrev(); mark(); }
       });
       pickers[k] = { pick, hex };
       rows.append(el('div', { class: 'crow' }, pick, el('div', { class: 'cmeta' }, el('b', null, name), el('span', null, hint)), hex));
@@ -746,7 +813,7 @@
       if (!confirm('Remove the background watermark photo?')) return;
       try {
         await aapi('/api/admin/watermark', { method: 'DELETE' });
-        wm.url = null; drawW(); wrm.classList.add('hidden'); wctl.classList.add('hidden'); wlbl.textContent = 'Upload photo';
+        wm.url = null; drawW(); syncWmNote(); wrm.classList.add('hidden'); wctl.classList.add('hidden'); wlbl.textContent = 'Upload photo';
         toast('Watermark removed');
       } catch (e) { toast(e.message); }
     }, 'btn-link danger');
@@ -759,7 +826,7 @@
         wstatus.textContent = 'Uploading…';
         const out = await Uploader.send('/api/admin/watermark', r, {}, (p) => { wstatus.textContent = `Uploading… ${Math.round(p * 100)}%`; });
         wm.url = out.watermarkUrl;
-        drawW();
+        drawW(); syncWmNote();
         wstatus.textContent = 'Watermark photo updated.';
         wrm.classList.remove('hidden'); wctl.classList.remove('hidden'); wlbl.textContent = 'Replace photo';
       } catch (e) { wstatus.textContent = e.message; }
@@ -768,12 +835,20 @@
     const wpick = btn('Choose from album', async () => {
       const out = await pickFromAlbum('watermark');
       if (!out) return;
-      wm.url = out.watermarkUrl; drawW(); wstatus.textContent = 'Watermark photo updated.';
+      wm.url = out.watermarkUrl; drawW(); syncWmNote(); wstatus.textContent = 'Watermark photo updated.';
       wrm.classList.remove('hidden'); wctl.classList.remove('hidden'); wlbl.textContent = 'Replace photo';
     }, 'btn btn-ghost btn-sm');
     if (!wm.url) { wrm.classList.add('hidden'); wctl.classList.add('hidden'); }
     drawW();
-    v.append(panel('Background watermark photo', 'A faint photo behind every page (home, RSVP, photos). Saves right away.', wprev, wfile,
+    // See-through cover photo takes precedence: only one background layer is ever shown.
+    const wmNote = el('div', { class: 'wm-note hidden', role: 'status' }, 'Cover photo is being used as the background');
+    syncWmNote = () => {
+      const on = hs.style === 'background' && !!c.heroUrl;
+      wmNote.textContent = 'Cover photo is being used as the background' + (on && wm.url ? ' — this watermark photo is kept but not shown until the cover goes back to Banner.' : '.');
+      wmNote.classList.toggle('hidden', !on);
+    };
+    syncWmNote();
+    v.append(panel('Background watermark photo', 'A faint photo behind every page (home, RSVP, photos). Saves right away.', wmNote, wprev, wfile,
       el('div', { class: 'wm-acts' }, wlbl, wpick, wrm), wctl, wstatus));
 
     v.append(el('div', { style: 'margin-top:10px' }, btn('Save changes', () => save(), 'btn btn-block')));

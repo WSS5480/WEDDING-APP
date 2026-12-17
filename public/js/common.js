@@ -183,10 +183,13 @@
   }
 
   // Faint full-page background photo. A real element (not background-attachment: fixed, which iOS Safari ignores).
+  // c.background is the one layer to draw: the cover photo in "see-through" style, else the watermark photo.
   function applyWatermark(c) {
     const body = document.body;
+    const bg = c.background || (c.watermarkUrl ? { url: c.watermarkUrl, opacity: c.watermarkOpacity, style: c.watermarkStyle, source: 'watermark' } : null);
     let layer = document.getElementById('watermark');
-    if (!c.watermarkUrl) {
+    body.classList.toggle('hero-bg', !!(bg && bg.source === 'hero'));
+    if (!bg || !bg.url) {
       if (layer) layer.remove();
       body.classList.remove('has-watermark', 'wm-scroll');
       return;
@@ -195,11 +198,11 @@
       layer = el('div', { id: 'watermark', class: 'watermark', 'aria-hidden': 'true' });
       body.insertBefore(layer, body.firstChild);
     }
-    const op = Math.min(0.3, Math.max(0.03, Number(c.watermarkOpacity) || 0.1));
-    layer.style.backgroundImage = `url("${String(c.watermarkUrl).replace(/["\\\n\r]/g, '')}")`;
+    const op = Math.min(0.3, Math.max(0.03, Number(bg.opacity) || 0.1));
+    layer.style.backgroundImage = `url("${String(bg.url).replace(/["\\\n\r]/g, '')}")`;
     body.style.setProperty('--wm-opacity', String(op));
     body.classList.add('has-watermark');
-    body.classList.toggle('wm-scroll', c.watermarkStyle === 'scroll');
+    body.classList.toggle('wm-scroll', bg.style === 'scroll');
   }
 
   // ---------- pull down to refresh ----------
