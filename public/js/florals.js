@@ -1058,5 +1058,34 @@
     return svg;
   }
 
-  window.Florals = { STYLES, GROUPS, node, markup, has: (s) => typeof s === 'string' && Object.prototype.hasOwnProperty.call(ART, s) };
+  // ---------- watercolor (realistic) sets: real painted PNG/WebP art from the server (/floral/:id) ----------
+  // Style value `wc:<key>`. register([{key, name, corner:{url,w,h}, divider?, accent?}]) — accent falls back to the corner
+  // image (the CSS sizes it down); divider falls back to the accent/corner art. Rendered as <img> (decorative).
+  const WC = {};
+  function register(sets) {
+    (Array.isArray(sets) ? sets : [sets]).forEach((x) => {
+      if (x && typeof x.key === 'string' && /^[a-z0-9-]{1,40}$/.test(x.key) && x.corner && x.corner.url) WC['wc:' + x.key] = x;
+    });
+  }
+  const isWc = (s) => typeof s === 'string' && Object.prototype.hasOwnProperty.call(WC, s);
+  function wcNode(style, part, cls) {
+    const set = WC[style];
+    const pic = (part === 'divider' ? set.divider || set.accent : part === 'accent' ? set.accent : null) || set.corner;
+    if (!pic || !/^\/floral\/\d+(\?v=[a-z0-9]+)?$/.test(pic.url)) return null;
+    const img = document.createElement('img');
+    img.alt = ''; img.setAttribute('aria-hidden', 'true'); img.decoding = 'async'; img.draggable = false;
+    // Hero corners load right away; dividers/accents further down the page load lazily.
+    if (part !== 'corner') img.loading = 'lazy';
+    if (pic.w && pic.h) { img.width = pic.w; img.height = pic.h; }
+    img.src = pic.url;
+    img.className = `fl fl-wc fl-${part}`;
+    if (cls) cls.split(' ').forEach((x) => x && img.classList.add(x));
+    return img;
+  }
+  function anyNode(style, part, cls) { return isWc(style) ? wcNode(style, part, cls) : node(style, part, cls); }
+
+  window.Florals = {
+    STYLES, GROUPS, node: anyNode, markup, register, wcSets: () => Object.keys(WC).map((k) => WC[k]),
+    has: (s) => typeof s === 'string' && (Object.prototype.hasOwnProperty.call(ART, s) || isWc(s)),
+  };
 })();

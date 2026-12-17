@@ -531,6 +531,9 @@ body.fl-throughout main > .section > :not(.fl-layer), body.fl-on .page-head > :n
 .ornament.fl-on > svg:not(.fl) { display: none; }
 .ornament .fl, .fl-div .fl { width: calc(150px * var(--fl-scale, 1)); max-width: 60vw; height: auto; flex: none; opacity: var(--fl-op, .9); }
 .fl-div { display: flex; justify-content: center; margin: 16px auto 0; pointer-events: none; }
+/* Watercolor (realistic) sets: painted PNG/WebP art (<img class="fl fl-wc">). Keeps its own colors; sized like the SVG art. */
+img.fl { height: auto; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
+.ornament img.fl, .fl-div img.fl { width: calc(190px * var(--fl-scale, 1)); max-width: 62vw; max-height: 90px; object-fit: contain; }
 /* Gentle motion (opt-in, never with reduced motion) */
 @media (prefers-reduced-motion: no-preference) {
   /* Visible but gentle: a slow breeze sway (about ±3°) with a slight breath in scale. */

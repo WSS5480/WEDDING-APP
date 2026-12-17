@@ -191,9 +191,11 @@
     const fl = (c && c.florals) || {};
     const body = document.body;
     document.querySelectorAll('.fl-layer, .fl-div').forEach((n) => n.remove());
-    document.querySelectorAll('.ornament.fl-on').forEach((n) => { n.classList.remove('fl-on'); n.querySelectorAll('svg.fl').forEach((x) => x.remove()); });
-    body.classList.remove('fl-on', 'fl-throughout', 'fl-motion');
+    document.querySelectorAll('.ornament.fl-on').forEach((n) => { n.classList.remove('fl-on'); n.querySelectorAll('.fl').forEach((x) => x.remove()); });
+    body.classList.remove('fl-on', 'fl-throughout', 'fl-motion', 'fl-raster');
+    if (F && F.register && c && c.floralSet) F.register([c.floralSet]);
     if (!F || !F.has(fl.style)) return;
+    body.classList.toggle('fl-raster', /^wc:/.test(fl.style));
     const st = fl.style, where = fl.placement;
     body.classList.add('fl-on');
     body.classList.toggle('fl-throughout', where === 'throughout');
@@ -214,8 +216,8 @@
     });
     if (where === 'hero') return;
     // Section dividers: the sprig replaces the small leaf ornament; pages without one get a sprig under the title.
-    document.querySelectorAll('[data-ornament]').forEach((n) => { n.classList.add('fl-on'); n.appendChild(F.node(st, 'divider')); });
-    document.querySelectorAll('.page-head h1').forEach((h) => h.after(el('div', { class: 'fl-div', 'aria-hidden': 'true' }, F.node(st, 'divider'))));
+    document.querySelectorAll('[data-ornament]').forEach((n) => { const d = F.node(st, 'divider'); if (d) { n.classList.add('fl-on'); n.appendChild(d); } });
+    document.querySelectorAll('.page-head h1').forEach((h) => { const d = F.node(st, 'divider'); if (d) h.after(el('div', { class: 'fl-div', 'aria-hidden': 'true' }, d)); });
     if (where !== 'throughout' || !hero) return;
     // Throughout: a corner accent on each home section, alternating sides.
     document.querySelectorAll('main > .section').forEach((sec, i) => {

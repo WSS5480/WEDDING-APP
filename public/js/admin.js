@@ -864,6 +864,10 @@
 
     // ---------- fancy flowers (saves right away; art in /js/florals.js, colored by the picker colors) ----------
     const FL = window.Florals;
+    // Watercolor (realistic) sets live in the DB (imported or uploaded); register them so FL.node draws them as <img>.
+    let wcData = { sets: [], customCount: 0, maxCustom: 20 };
+    try { wcData = await aapi('/api/admin/florals'); } catch { /* picker still shows the drawn styles */ }
+    if (FL && FL.register) FL.register(wcData.sets);
     const flc = Object.assign({ style: 'none', placement: 'hero', size: 'medium', opacity: 85, motion: false }, c.florals || {});
     const flStatus = el('div', { class: 'small muted', role: 'status' });
     let flTimer = null;
@@ -900,12 +904,39 @@
     };
     const flBtns = [flOpt('none', 'None')];
     flStyles.append(el('div', { class: 'fl-styles' }, flBtns[0]));
+    // "Watercolor (realistic)": real painted art from the DB, first because it looks the most natural.
+    const wcHead = el('div', { class: 'fl-group-h' }, 'Watercolor (realistic)');
+    const wcNote = el('div', { class: 'hint', style: 'margin:-2px 0 8px' }, 'Painted flower art — keeps its own colors (doesn\'t change with the wedding colors).');
+    const wcGrid = el('div', { class: 'fl-styles' });
+    let wcBtns = [];
+    function buildWc() {
+      flBtns.splice(0, flBtns.length, ...flBtns.filter((b) => !wcBtns.includes(b)));
+      wcBtns = wcData.sets.map((x) => flOpt('wc:' + x.key, x.name));
+      flBtns.push(...wcBtns);
+      clear(wcGrid).append(...wcBtns);
+      const any = wcBtns.length > 0;
+      wcGrid.classList.toggle('hidden', !any);
+      wcNote.textContent = any ? 'Painted flower art — keeps its own colors (doesn\'t change with the wedding colors).'
+        : 'No painted flower sets yet — add your own with "Upload your own flowers" below.';
+    }
+    flStyles.append(wcHead, wcNote, wcGrid);
+    buildWc();
+    // The code-drawn styles stay available (saved choices keep working) but tucked away in a closed section.
+    const illSum = el('summary', { class: 'fl-ill-sum' });
+    const ill = el('details', { class: 'fl-ill' }, illSum);
+    let illCount = 0;
     ((FL && FL.GROUPS) || []).forEach((g) => {
       const opts = FL.STYLES.filter((x) => x[2] === g).map(([val, label]) => flOpt(val, label));
       if (!opts.length) return;
+      illCount += opts.length;
       flBtns.push(...opts);
-      flStyles.append(el('div', { class: 'fl-group-h' }, g), el('div', { class: 'fl-styles' }, ...opts));
+      ill.append(el('div', { class: 'fl-group-h' }, g), el('div', { class: 'fl-styles' }, ...opts));
     });
+    const syncIll = () => {
+      const cur = FL && FL.STYLES.find((x) => x[0] === flc.style);
+      illSum.textContent = `Illustrated styles (${illCount})` + (cur ? ` — in use: ${cur[1]}` : '');
+    };
+    flStyles.append(ill);
     const segOf = (label, key, opts) => {
       const box = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': label });
       const bs = opts.map(([val, text]) => el('button', {
@@ -953,16 +984,77 @@
       el('div', { class: 'field' }, el('div', { class: 'flabel' }, 'Opacity ', flPct), flOp, el('div', { class: 'hint' }, '40% is soft and faint, 100% is full color.')),
       flMotion);
     function syncFl() {
+      syncIll();
       flBtns.forEach((x) => x.setAttribute('aria-checked', String(x.dataset.val === flc.style)));
       flPlace.sync(); flSize.sync();
       flOpts.classList.toggle('hidden', flc.style === 'none');
       drawFlPrev();
     }
+    // Upload your own flowers: PNG/WebP with a transparent background → a new watercolor set (max 20).
+    const wcName = input('text', '', { maxlength: 40, placeholder: 'e.g. Blush peonies', 'aria-label': 'Flower set name' });
+    const wcFile = (label, hint) => {
+      const inp = el('input', { type: 'file', accept: 'image/png,image/webp', 'aria-label': label });
+      return { inp, box: el('label', { class: 'wc-file' }, el('span', { class: 'flabel' }, label), inp, el('span', { class: 'hint' }, hint)) };
+    };
+    const wcCorner = wcFile('Corner (required)', 'Flowers in the top-left; it\'s flipped for the bottom-right.');
+    const wcDivider = wcFile('Divider (optional)', 'A wide sprig for under section titles.');
+    const wcAccent = wcFile('Accent (optional)', 'Small corner piece; the corner is used if empty.');
+    const wcMine = el('div', { class: 'wc-mine' });
+    const wcCount = el('div', { class: 'small muted' });
+    async function reloadWc() {
+      wcData = await aapi('/api/admin/florals');
+      if (FL && FL.register) FL.register(wcData.sets);
+      buildWc(); drawWcMine(); syncFl();
+    }
+    function drawWcMine() {
+      clear(wcMine);
+      wcCount.textContent = `Your sets: ${wcData.customCount} of ${wcData.maxCustom}.`;
+      wcData.sets.forEach((x) => {
+        const th = el('span', { class: 'fl-thumb', 'aria-hidden': 'true' });
+        const n = FL && FL.node('wc:' + x.key, 'accent');
+        if (n) th.append(n);
+        wcMine.append(el('div', { class: 'wc-row' }, th, el('span', { class: 'nm' }, x.name, x.custom ? '' : ' (imported)'),
+          btn('Delete', async (e) => {
+            if (!confirm(`Delete the flower set "${x.name}"? This can't be undone.${flc.style === 'wc:' + x.key ? ' The site is using it, so it will go back to no flowers.' : ''}`)) return;
+            const b = e.currentTarget; busy(b, true, 'Deleting…');
+            try {
+              await aapi('/api/admin/florals/' + encodeURIComponent(x.key), { method: 'DELETE' });
+              if (flc.style === 'wc:' + x.key) { flc.style = 'none'; c.florals = { ...flc }; }
+              toast('Flower set deleted'); await reloadWc();
+            } catch (ex) { toast(ex.message); busy(b, false); }
+          }, 'btn-link')));
+      });
+    }
+    const wcBtn = btn('Upload flower set', async (e) => {
+      const b = e.currentTarget;
+      const name = wcName.value.trim();
+      const cf = wcCorner.inp.files[0];
+      if (!name) { toast('Give the set a name'); wcName.focus(); return; }
+      if (!cf) { toast('Pick a corner image'); return; }
+      const big = [cf, wcDivider.inp.files[0], wcAccent.inp.files[0]].find((x) => x && x.size > 8 * 1024 * 1024);
+      if (big) { toast('Each image must be 8 MB or less'); return; }
+      const fd = new FormData();
+      fd.append('name', name); fd.append('corner', cf);
+      if (wcDivider.inp.files[0]) fd.append('divider', wcDivider.inp.files[0]);
+      if (wcAccent.inp.files[0]) fd.append('accent', wcAccent.inp.files[0]);
+      busy(b, true, 'Uploading…');
+      try {
+        const out = await aapi('/api/admin/florals', { method: 'POST', body: fd });
+        wcName.value = ''; [wcCorner, wcDivider, wcAccent].forEach((x) => { x.inp.value = ''; });
+        await reloadWc();
+        flc.style = 'wc:' + out.set.key; syncFl(); saveFl();
+        toast('Flower set added');
+      } catch (ex) { toast(ex.message); } finally { busy(b, false); }
+    }, 'btn btn-sm');
+    const wcUp = el('details', { class: 'wc-up' }, el('summary', { class: 'flabel', style: 'cursor:pointer' }, 'Upload your own flowers'),
+      el('p', { class: 'small', style: 'margin:8px 0 0' }, 'PNG or WebP with a transparent background, up to 8 MB each. Big images are resized to 1600px.'),
+      field('Set name', wcName), el('div', { class: 'wc-files' }, wcCorner.box, wcDivider.box, wcAccent.box), wcBtn, wcCount, wcMine);
+    drawWcMine();
     flRecolor = () => { flPal(flStyles); drawFlPrev(); };
     flPal(flStyles);
     syncFl();
-    v.append(panel('Flowers', 'Watercolor flowers in your wedding colors (they change with the colors above). Pick a style — None keeps the site plain. Saves right away.',
-      flStyles, flOpts, el('div', { class: 'flabel', style: 'margin-top:14px' }, 'Preview'), flPrev, flStatus));
+    v.append(panel('Flowers', 'Painted watercolor flowers for the site — pick a set, or upload your own. None keeps the site plain. Saves right away.',
+      flStyles, wcUp, flOpts, el('div', { class: 'flabel', style: 'margin-top:14px' }, 'Preview'), flPrev, flStatus));
 
     // ---------- background watermark photo (saves right away) ----------
     const wm = { url: c.watermarkUrl, opacity: c.watermarkOpacity, style: c.watermarkStyle };
@@ -1383,6 +1475,24 @@
           if (!confirm('Run the import again? Anything already imported is skipped.')) return;
           busy(b, true, 'Starting…');
           try { await aapi('/api/admin/import/run', { method: 'POST', json: {} }); toast('Import started — check back in a minute'); setTimeout(() => { if (S.tab === 'settings') renderSettings(); }, 3000); } catch (ex) { toast(ex.message); busy(b, false); }
+        }, 'btn btn-ghost btn-sm'))));
+    }
+
+    if (s.floralsFile) {
+      const fs2 = s.floralsStatus || {};
+      const flog = el('div', { class: 'implog' });
+      (fs2.log || []).slice(-40).forEach((line) => flog.append(el('div', null, line)));
+      const ftext = fs2.state === 'running' ? 'Running…' : fs2.state === 'done'
+        ? `Finished ${fs2.finishedAt ? fmtShort(fs2.finishedAt) : ''} — ${fs2.ok || 0} added/updated, ${fs2.skipped || 0} already there, ${fs2.failed || 0} failed` : 'Not run yet';
+      v.append(panel('Import watercolor flowers', null,
+        el('p', { class: 'small' }, 'Source file: ', el('span', { class: 'code' }, s.floralsFile)),
+        el('div', { class: 'pills', style: 'margin:0 0 12px' }, pill(ftext, (fs2.state === 'done' ? (fs2.failed ? 'gold' : 'yes') : 'no') + ' wrap')),
+        (fs2.log || []).length ? flog : null,
+        el('div', { style: 'margin-top:12px' }, btn('Import flowers again', async (e) => {
+          const b = e.currentTarget;
+          if (!confirm('Run the flowers import again? Sets already imported from the same links are skipped.')) return;
+          busy(b, true, 'Starting…');
+          try { await aapi('/api/admin/florals/import/run', { method: 'POST', json: {} }); toast('Flowers import started'); setTimeout(() => { if (S.tab === 'settings') renderSettings(); }, 3000); } catch (ex) { toast(ex.message); busy(b, false); }
         }, 'btn btn-ghost btn-sm'))));
     }
 

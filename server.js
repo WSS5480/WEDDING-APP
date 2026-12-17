@@ -11,6 +11,7 @@ const U = require('./lib/util');
 const theme = require('./lib/theme');
 const palettes = require('./lib/palettes');
 const importer = require('./lib/importer');
+const florals = require('./lib/florals');
 
 const PORT = process.env.PORT || 3000;
 const DEFAULT_PIN = '2026';
@@ -255,7 +256,7 @@ function normFlorals(f) {
   const x = f && typeof f === 'object' && !Array.isArray(f) ? f : {};
   const op = Number(x.opacity);
   return {
-    style: FL_STYLES.includes(x.style) ? x.style : FL_DEFAULT.style,
+    style: FL_STYLES.includes(x.style) || florals.STYLE_RE.test(String(x.style)) ? x.style : FL_DEFAULT.style,
     placement: FL_PLACEMENTS.includes(x.placement) ? x.placement : FL_DEFAULT.placement,
     size: FL_SIZES.includes(x.size) ? x.size : FL_DEFAULT.size,
     opacity: Number.isInteger(op) && op >= 40 && op <= 100 ? op : FL_DEFAULT.opacity,
@@ -266,7 +267,8 @@ function cleanFlorals(f) {
   if (!f || typeof f !== 'object' || Array.isArray(f)) return { error: 'Flowers settings must be an object.' };
   const keys = Object.keys(f);
   if (keys.some((k) => !Object.prototype.hasOwnProperty.call(FL_DEFAULT, k))) return { error: 'Unknown flowers setting.' };
-  if (!FL_STYLES.includes(f.style)) return { error: 'Unknown flower style.' };
+  // `wc:<key>` = a watercolor (raster) set from floral_images; that it exists is checked by the caller (async).
+  if (!FL_STYLES.includes(f.style) && !(typeof f.style === 'string' && florals.STYLE_RE.test(f.style))) return { error: 'Unknown flower style.' };
   if (!FL_PLACEMENTS.includes(f.placement)) return { error: 'Unknown flower placement.' };
   if (!FL_SIZES.includes(f.size)) return { error: 'Flower size must be small, medium or large.' };
   if (typeof f.opacity !== 'number' || !Number.isInteger(f.opacity) || f.opacity < 40 || f.opacity > 100) return { error: 'Flower opacity must be a whole number from 40 to 100.' };
@@ -303,6 +305,17 @@ function publicContent(c) {
   return out;
 }
 
+// Watercolor sets: attach the chosen set's image URLs (content.floralSet); a set that's gone → no flowers.
+async function withFloralSet(content) {
+  const st = content.florals && content.florals.style;
+  if (typeof st === 'string' && st.startsWith('wc:')) {
+    const set = await florals.setForStyle(st);
+    if (set) content.floralSet = set;
+    else content.florals = { ...content.florals, style: 'none' };
+  }
+  return content;
+}
+
 app.get('/api/site', wrap(async (req, res) => {
   const c = await db.getContent();
   const [updates, photos, count, party] = await Promise.all([
@@ -312,7 +325,7 @@ app.get('/api/site', wrap(async (req, res) => {
     partyList(),
   ]);
   res.set('Cache-Control', 'no-cache');
-  const content = publicContent(c);
+  const content = await withFloralSet(publicContent(c));
   content.partyCount = party.length;
   res.json({ content, updates: updates.rows, photos: photos.rows, photoCount: count.rows[0].n, party });
 }));
@@ -475,6 +488,15 @@ app.get('/photo/:id/:size(full|thumb)', wrap(async (req, res) => {
   res.set('Cache-Control', visible ? 'public, max-age=604800' : 'private, no-store');
   if (req.query.download) res.set('Content-Disposition', `attachment; filename="wedding-photo-${id}.jpg"`);
   res.type(req.params.size === 'thumb' ? sniffImage(p.data) || p.mime : p.mime).send(p.data);
+}));
+
+// Watercolor flower images (floral_images). Ids are never reused and the URL carries ?v=, so cache for a year.
+app.get('/floral/:id', wrap(async (req, res) => {
+  if (!/^\d{1,9}$/.test(req.params.id)) return res.sendStatus(404);
+  const img = await florals.getImage(Number(req.params.id));
+  if (!img || !['image/png', 'image/webp'].includes(img.mime)) return res.sendStatus(404);
+  res.set('Cache-Control', 'public, max-age=31536000, immutable');
+  res.type(img.mime).send(img.data);
 }));
 
 // Twilio inbound webhook (STOP / START handling)
@@ -746,19 +768,20 @@ function cleanContent(body) {
 }
 
 app.get('/api/admin/content', wrap(async (req, res) => {
-  res.json({ content: publicContent(await db.getContent()) });
+  res.json({ content: await withFloralSet(publicContent(await db.getContent())) });
 }));
 
 app.put('/api/admin/content', wrap(async (req, res) => {
   const v = cleanContent(req.body);
   if (v.error) return bad(res, v.error);
+  if (v.data.florals && v.data.florals.style.startsWith('wc:') && !(await florals.setForStyle(v.data.florals.style))) return bad(res, 'That watercolor flower set doesn\'t exist (any more).');
   const c = await db.getContent();
   const next = { ...c, ...v.data };
   // Keep the site title in step with the names unless it was customized.
   if (c.siteTitle === coupleName(c) && (!('siteTitle' in v.data) || v.data.siteTitle === c.siteTitle)) next.siteTitle = coupleName(next);
   if (!next.siteTitle) next.siteTitle = coupleName(next);
   await db.setSetting('content', next);
-  res.json({ ok: true, content: publicContent(next) });
+  res.json({ ok: true, content: await withFloralSet(publicContent(next)) });
 }));
 
 app.post('/api/admin/hero', photoFields, wrap(async (req, res) => {
@@ -1055,6 +1078,32 @@ app.post('/api/admin/photos', photoFields, wrap(async (req, res) => {
   res.json({ ok: true, id: out.photo.id });
 }));
 
+// Watercolor flower sets (admin). Custom uploads: PNG/WebP, 8 MB each, max 20 sets.
+const floralUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: florals.MAX_UPLOAD, files: 3, fields: 5 } })
+  .fields([{ name: 'corner', maxCount: 1 }, { name: 'divider', maxCount: 1 }, { name: 'accent', maxCount: 1 }]);
+app.get('/api/admin/florals', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store').json({ sets: await florals.listSets(), customCount: await florals.countCustom(), maxCustom: florals.MAX_CUSTOM });
+}));
+app.post('/api/admin/florals', floralUpload, wrap(async (req, res) => {
+  const f = (k) => (req.files && req.files[k] && req.files[k][0] ? req.files[k][0].buffer : null);
+  const out = await florals.createCustom(req.body && req.body.name, { corner: f('corner'), divider: f('divider'), accent: f('accent') });
+  if (out.error) return bad(res, out.error);
+  res.json({ ok: true, set: out.set });
+}));
+app.delete('/api/admin/florals/:key', wrap(async (req, res) => {
+  const out = await florals.deleteSet(req.params.key);
+  if (out.error) return bad(res, out.error, out.code || 400);
+  res.json({ ok: true });
+}));
+// One-time watercolor import from FLORALS_IMPORT_FILE (JSON {"florals":[...]}), re-runnable from Settings.
+const FLORALS_IMPORT_FILE = String(process.env.FLORALS_IMPORT_FILE || '').trim();
+app.post('/api/admin/florals/import/run', wrap(async (req, res) => {
+  if (!FLORALS_IMPORT_FILE) return bad(res, 'FLORALS_IMPORT_FILE isn\'t set.', 404);
+  if (florals.isRunning()) return bad(res, 'A flowers import is already running.', 409);
+  florals.runFileImport(FLORALS_IMPORT_FILE, __dirname).catch((e) => console.error('[florals]', e));
+  res.json({ ok: true });
+}));
+
 // One-time import of the couple's old site (IMPORT_FILE env, e.g. data/knot-import-arlene.json).
 const IMPORT_FILE = String(process.env.IMPORT_FILE || '').trim();
 const importCtx = { rootDir: __dirname, clean: (b) => cleanContent(b) };
@@ -1076,6 +1125,7 @@ app.get('/api/admin/settings', wrap(async (req, res) => {
       { name: 'TWILIO_FROM_NUMBER', set: set('TWILIO_FROM_NUMBER'), note: 'Optional — Twilio number like +19565551234' },
       { name: 'PUBLIC_URL', set: set('PUBLIC_URL'), note: set('PUBLIC_URL') ? process.env.PUBLIC_URL : 'Optional — link used in texts' },
       { name: 'IMPORT_FILE', set: set('IMPORT_FILE'), note: set('IMPORT_FILE') ? `Imports ${IMPORT_FILE} once on start` : 'Optional — one-time import of old wedding-site data' },
+      { name: 'FLORALS_IMPORT_FILE', set: set('FLORALS_IMPORT_FILE'), note: set('FLORALS_IMPORT_FILE') ? `Imports watercolor flowers from ${FLORALS_IMPORT_FILE} once on start` : 'Optional — one-time import of watercolor flower art' },
     ],
     texting: sms.twilioConfigured(),
     pinIsDefault: PIN_IS_DEFAULT,
@@ -1083,6 +1133,8 @@ app.get('/api/admin/settings', wrap(async (req, res) => {
     webhookUrl: `${baseUrl(req)}/sms/inbound`,
     importFile: IMPORT_FILE || null,
     importStatus: IMPORT_FILE ? await importer.getStatus(IMPORT_FILE) : null,
+    floralsFile: FLORALS_IMPORT_FILE || null,
+    floralsStatus: FLORALS_IMPORT_FILE ? await florals.getFileStatus(FLORALS_IMPORT_FILE) : null,
   });
 }));
 
@@ -1090,7 +1142,7 @@ app.get('/api/admin/settings', wrap(async (req, res) => {
 app.use('/api', (req, res) => bad(res, 'Not found', 404));
 app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
   if (err instanceof multer.MulterError) {
-    const msg = err.code === 'LIMIT_FILE_SIZE' ? 'That photo is too large (6 MB max).' : 'Upload problem: ' + err.message;
+    const msg = err.code === 'LIMIT_FILE_SIZE' ? (req.path.startsWith('/api/admin/florals') ? 'That image is too large (8 MB max).' : 'That photo is too large (6 MB max).') : 'Upload problem: ' + err.message;
     return bad(res, msg, 413);
   }
   if (err.type === 'entity.too.large') return bad(res, 'That request is too large.', 413);
@@ -1110,6 +1162,7 @@ db.init()
       console.log(`Wedding site listening on :${PORT}${PIN_IS_DEFAULT ? ' (WARNING: ADMIN_PIN not set, using default)' : ''}`);
       // Runs in the background after we're listening, so /healthz answers right away.
       if (IMPORT_FILE) setTimeout(() => importer.maybeAutoRun(IMPORT_FILE, importCtx), 1000);
+      if (FLORALS_IMPORT_FILE) setTimeout(() => florals.maybeAutoRunFile(FLORALS_IMPORT_FILE, __dirname), 1500);
     });
   })
   .catch((e) => {
