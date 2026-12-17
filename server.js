@@ -109,7 +109,10 @@ function parseCookies(req) {
   const out = {};
   (req.headers.cookie || '').split(';').forEach((p) => {
     const i = p.indexOf('=');
-    if (i > 0) out[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim());
+    if (i > 0) {
+      const raw = p.slice(i + 1).trim();
+      try { out[p.slice(0, i).trim()] = decodeURIComponent(raw); } catch { out[p.slice(0, i).trim()] = raw; }
+    }
   });
   return out;
 }
@@ -296,8 +299,14 @@ app.post('/api/rsvp', wrap(async (req, res) => {
     target = r.rows[0] || null;
   }
   if (!target && d.phone) {
-    const r = await db.q(`SELECT id FROM rsvps WHERE phone=$1`, [d.phone]);
-    target = r.rows[0] || null;
+    // Same phone only updates when the name also matches; otherwise a stranger could overwrite a guest's RSVP.
+    const r = await db.q(`SELECT id, name FROM rsvps WHERE phone=$1`, [d.phone]);
+    const hit = r.rows[0];
+    const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (hit && norm(hit.name) !== norm(d.name)) {
+      return bad(res, 'That phone number already has an RSVP. Use the edit link you received, or contact the couple.', 409);
+    }
+    target = hit || null;
   }
   const vals = [d.name, d.phone, d.email, d.attending, d.party_size, d.guest_names, d.meal, d.dietary, d.song, d.message, d.sms_opt_in];
   let row;
@@ -344,7 +353,7 @@ app.get('/api/photos', wrap(async (req, res) => {
   res.set('Cache-Control', 'no-cache').json({ photos: rows, more: r.rows.length > limit });
 }));
 
-const photoLimiter = U.rateLimiter({ windowMs: 10 * 60 * 1000, max: 60 });
+const photoLimiter = U.rateLimiter({ windowMs: 10 * 60 * 1000, max: 30 });
 async function savePhoto(req, kind, approved) {
   const full = req.files && req.files.full && req.files.full[0];
   const thumb = req.files && req.files.thumb && req.files.thumb[0];

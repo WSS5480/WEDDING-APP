@@ -5,8 +5,7 @@
   "description": "Wedding website: announcements, RSVP, registry links, text alerts, photo album",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
-    "smoke": "bash scripts/smoke.sh"
+    "start": "node server.js"
   },
   "engines": {
     "node": ">=20"

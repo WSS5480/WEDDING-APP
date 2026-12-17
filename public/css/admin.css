@@ -68,7 +68,7 @@ body.admin { background: #F6F2EA; font-size: 16px; }
 
 /* guest cards */
 .cards { display: grid; gap: 10px; }
-@media (min-width: 820px) { .cards.two { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 820px) { .cards.two { grid-template-columns: 1fr 1fr; align-items: start; } }
 .gcard { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 16px; min-width: 0; }
 .gcard .hd { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .gcard .nm { font-family: var(--serif); font-size: 24px; color: var(--sage-dark); line-height: 1.15; overflow-wrap: anywhere; }
@@ -137,10 +137,10 @@ body.admin { background: #F6F2EA; font-size: 16px; }
 
 /* texting */
 .counter { font-size: 13px; color: var(--muted); text-align: right; margin-top: 4px; }
-.recips { display: grid; gap: 8px; }
+.recips { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .recip { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fff; }
 .recip .who { min-width: 0; }
-.recip .who b { display: block; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recip .who b { display: block; font-weight: 400; overflow-wrap: anywhere; }
 .recip .who span { font-size: 13px; color: var(--muted); }
 .batch { display: flex; justify-content: space-between; gap: 10px; align-items: center; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; border: 1px solid var(--line); border-radius: 12px; background: #fff; padding: 12px 14px; }
 .batch:hover { border-color: var(--gold); }

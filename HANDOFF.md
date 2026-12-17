@@ -58,14 +58,16 @@ Wedding website for **Arlene** (the bride). Owner/requester: **Steve**. Update t
 - 2026-12-16 — Render workspace MY APPS; free web + free Postgres for now (Steve's call). Free Postgres expires ~30 days — must upgrade before then.
 
 ## Change log
+- 2026-12-16 — Review fixes: malformed cookie no longer 500s; long guest names wrap on the text-from-phone screen; guest cards align top; RSVP by an existing phone only updates when the name matches (else 409); unsigned /sms/inbound refused when Twilio isn't set; photo upload limit 30 per 10 min per IP.
 - 2026-12-16 — Initial build: public site, RSVP, registry, photo album with lightbox + uploads, updates feed, text alerts (Twilio or manual fallback), STOP webhook, admin with drill-down dashboard, CSV export, render.yaml.
 
 ## Open items
+- Set a strong ADMIN_PIN (6+ characters); the 2026 default is guessable.
 - Upgrade free Postgres to a paid plan before it expires (30 days from creation).
 
 1. Steve/Arlene: fill in partner name, date, venues, story, registry links, hero photo in `/admin` → Site Content / Registry.
 2. Set `ADMIN_PIN` in Render (default `2026` is shown as a warning).
-3. Decide on texting: re-open Twilio (needs A2P 10DLC registration for US numbers) or use the manual fallback.
+3. Twilio reopened (2026-12-16): set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER in Render; the number needs A2P 10DLC (or toll-free) registration before carriers deliver texts; point its incoming webhook at {PUBLIC_URL}/sms/inbound.
 4. Upgrade Render Postgres from free before the wedding date.
 5. Nice-to-haves not built: "download all photos as zip", custom domain, email notifications on new RSVPs.
 
