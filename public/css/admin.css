@@ -262,7 +262,13 @@ html, body { overscroll-behavior-y: contain; }
 .hero-ctl { margin-top: 16px; }
 .hero-prev.see .wm-sample span { font-family: var(--sans); font-size: 14px; line-height: 1.4; display: block; }
 /* My palettes (saved) + "Save as my palette" + inline hex error */
-.presets.mine { margin-top: -6px; }
+.presets.mine { margin: 2px 0 14px; }
+/* Built-in palettes: grouped, compact, wrapping (never scrolls sideways) */
+.preset-groups { display: grid; gap: 10px; margin: 2px 0 16px; }
+.pgroup-h { font: 400 11px/1.2 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+.preset-groups .presets { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin: 0; }
+.preset-groups .preset { min-height: 40px; padding: 6px 8px; font-size: 12.5px; }
+.preset-groups .preset .dots i { width: 16px; height: 16px; }
 .preset-wrap { position: relative; min-width: 0; display: flex; }
 .preset-wrap .preset { flex: 1; padding-right: 38px; }
 .preset-del { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }

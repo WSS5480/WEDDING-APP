@@ -73,15 +73,45 @@
     if (/^[0-9a-fA-F]{3}$/.test(x)) x = x.split('').map((ch) => ch + ch).join('');
     return /^[0-9a-fA-F]{6}$/.test(x) ? '#' + x.toUpperCase() : null;
   }
-  const PRESETS = [
-    ['Sage & Gold', { primary: '#5E6B4E', accent: '#B8975A', background: '#FBF8F3', text: '#2F2F2C' }],
-    ['Dusty Blue & Silver', { primary: '#56708A', accent: '#9AA3AD', background: '#F6F8FA', text: '#2C333A' }],
-    ['Burgundy & Blush', { primary: '#7A2E3B', accent: '#D9A5A0', background: '#FCF6F4', text: '#2F2628' }],
-    ['Navy & Gold', { primary: '#1F3057', accent: '#C29B48', background: '#FAF8F3', text: '#1E2330' }],
-    ['Terracotta & Cream', { primary: '#A2543A', accent: '#D6A77A', background: '#FBF5EC', text: '#3A2A22' }],
-    ['Emerald & Champagne', { primary: '#1F5E4A', accent: '#CDB37E', background: '#FAF7EF', text: '#22302B' }],
-    ['Black & White', { primary: '#1C1C1C', accent: '#8C8C8C', background: '#FFFFFF', text: '#1C1C1C' }],
-    ['Lavender & Sage', { primary: '#6E5A8A', accent: '#9AAA8A', background: '#F9F7FB', text: '#2E2A35' }],
+  // Built-in palettes, grouped. Each passes lib/theme.js contrast rules (text ≥7:1, primary ≥4.5:1 on the
+  // background, button text ≥4.5:1, small labels ≥2.6:1 after the server darkens the accent).
+  const PRESET_GROUPS = [
+    ['Blues', [
+      ['Slate Blue & Sage', { primary: '#3B5167', accent: '#8A9A7B', background: '#FFFFFF', text: '#3B5167' }],
+      ['Dusty Blue & Silver', { primary: '#56708A', accent: '#9AA3AD', background: '#F6F8FA', text: '#2C333A' }],
+      ['Navy & Gold', { primary: '#1F3057', accent: '#C29B48', background: '#FAF8F3', text: '#1E2330' }],
+      ['Navy & Blush', { primary: '#22345C', accent: '#D8A7A1', background: '#FCF8F6', text: '#1F2433' }],
+      ['Winter Ice Blue & Silver', { primary: '#40627E', accent: '#A9B4BE', background: '#F4F8FB', text: '#26323D' }],
+    ]],
+    ['Greens', [
+      ['Sage & Gold', { primary: '#5E6B4E', accent: '#B8975A', background: '#FBF8F3', text: '#2F2F2C' }],
+      ['Sage & Terracotta', { primary: '#56654A', accent: '#C0714F', background: '#FAF7F1', text: '#2D2F29' }],
+      ['Emerald & Champagne', { primary: '#1F5E4A', accent: '#CDB37E', background: '#FAF7EF', text: '#22302B' }],
+      ['Forest & Copper', { primary: '#2F4A36', accent: '#B87333', background: '#F8F6F0', text: '#232A24' }],
+      ['Teal & Coral', { primary: '#1E6268', accent: '#E8836B', background: '#F8FBFA', text: '#1F2E30' }],
+    ]],
+    ['Reds & Pinks', [
+      ['Burgundy & Blush', { primary: '#7A2E3B', accent: '#D9A5A0', background: '#FCF6F4', text: '#2F2628' }],
+      ['Burgundy & Gold', { primary: '#6E2233', accent: '#C29B48', background: '#FBF7F2', text: '#2C2124' }],
+      ['Blush & Gold', { primary: '#9C5B62', accent: '#C9A45C', background: '#FDF7F5', text: '#3A2B2D' }],
+      ['Mauve & Dusty Rose', { primary: '#7D5466', accent: '#C9A0A4', background: '#FBF6F6', text: '#33272C' }],
+      ['Sunset Orange & Pink', { primary: '#B04A2C', accent: '#E79BA5', background: '#FFF8F3', text: '#3A2620' }],
+    ]],
+    ['Purples', [
+      ['Lavender & Sage', { primary: '#6E5A8A', accent: '#9AAA8A', background: '#F9F7FB', text: '#2E2A35' }],
+      ['Lilac & Silver', { primary: '#6F5F8C', accent: '#A7A9B4', background: '#FAF8FC', text: '#2D2A36' }],
+      ['Plum & Peach', { primary: '#5B2A4E', accent: '#E8A87C', background: '#FDF8F4', text: '#2C2129' }],
+    ]],
+    ['Neutrals', [
+      ['Champagne & Ivory', { primary: '#7A6545', accent: '#CBB68C', background: '#FDFAF3', text: '#332C22' }],
+      ['Black & White', { primary: '#1C1C1C', accent: '#8C8C8C', background: '#FFFFFF', text: '#1C1C1C' }],
+      ['Black & Gold', { primary: '#1A1A1A', accent: '#B8974F', background: '#FBF9F4', text: '#1A1A1A' }],
+    ]],
+    ['Earth tones', [
+      ['Terracotta & Cream', { primary: '#A2543A', accent: '#D6A77A', background: '#FBF5EC', text: '#3A2A22' }],
+      ['Rust & Mustard', { primary: '#9A4524', accent: '#C9A033', background: '#FBF6EC', text: '#35261E' }],
+      ['Desert Sand & Olive', { primary: '#5F6236', accent: '#C9AE84', background: '#FAF6EE', text: '#2F2E22' }],
+    ]],
   ];
   function relLum(h) {
     const v = [1, 3, 5].map((i) => { const x = parseInt(h.slice(i, i + 2), 16) / 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
@@ -781,11 +811,16 @@
       pickers[k] = { pick, hex, showErr };
       rows.append(el('div', { class: 'crow' }, pick, el('div', { class: 'cmeta' }, el('b', null, name), el('span', null, hint)), hex, err));
     });
-    const presets = el('div', { class: 'presets' });
-    PRESETS.forEach(([name, p]) => {
+    const presetDot = (p) => {
       const dots = el('span', { class: 'dots', 'aria-hidden': 'true' });
       ['primary', 'accent', 'background'].forEach((k) => { const i = el('i'); i.style.background = p[k]; dots.append(i); });
-      presets.append(el('button', { type: 'button', class: 'preset', onclick: () => setColors(p) }, dots, el('span', null, name)));
+      return dots;
+    };
+    const presets = el('div', { class: 'preset-groups' });
+    PRESET_GROUPS.forEach(([group, list]) => {
+      const grid = el('div', { class: 'presets', role: 'group', 'aria-label': group + ' palettes' });
+      list.forEach(([name, p]) => grid.append(el('button', { type: 'button', class: 'preset', onclick: () => setColors(p) }, presetDot(p), el('span', null, name))));
+      presets.append(el('div', { class: 'pgroup' }, el('div', { class: 'pgroup-h' }, group), grid));
     });
     // "My palettes": saved by the admin (or by the import). Tap to apply (then Save changes), × to delete.
     const mineLbl = el('div', { class: 'flabel' }, 'My palettes');
@@ -822,7 +857,7 @@
     }, 'btn btn-ghost btn-sm');
     drawSwatch();
     v.append(panel('Wedding colors', 'Match the site to the wedding colors. Tap a palette or pick any color (picker or hex), then Save changes.',
-      el('div', { class: 'flabel' }, 'Quick palettes'), presets, mineLbl, mine, rows, swatch, warn,
+      mineLbl, mine, el('div', { class: 'flabel' }, 'Quick palettes'), presets, rows, swatch, warn,
       el('div', { class: 'pal-save' }, palName, palBtn),
       btn('Reset to default', () => setColors(DEF), 'btn-link')));
 
