@@ -1,3 +1,28 @@
 {
-  "florals": []
+ "florals": [
+  {
+   "key": "wc-roses",
+   "name": "Watercolor Roses & Peonies",
+   "corner": "https://export-download.canva.com/H4IOU/DAHd9NH4IOU/-1/0/0001-3488563426913060189.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQYCGKMUH7IWBH45X%2F20261216%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261216T153846Z&X-Amz-Expires=51194&X-Amz-Signature=74ea427d6f64ec5c8c125ed4dbe9b1d0e353736860e5640d480eef59f2242e3c&X-Amz-SignedHeaders=host%3Bx-amz-expected-bucket-owner&response-expires=Thu%2C%2017%20Dec%202026%2005%3A52%3A00%20GMT",
+   "divider": "https://export-download.canva.com/WAFJM/DAHd9HWAFJM/-1/0/0001-3693477209671980836.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQYCGKMUH7IWBH45X%2F20261217%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261217T003347Z&X-Amz-Expires=19202&X-Amz-Signature=02af1fbfd42262b2c22321f62a8913a1f713a7e26d9619d3382f2d2f0b40304c&X-Amz-SignedHeaders=host%3Bx-amz-expected-bucket-owner&response-expires=Thu%2C%2017%20Dec%202026%2005%3A53%3A49%20GMT"
+  },
+  {
+   "key": "wc-ranunculus",
+   "name": "Watercolor Ranunculus",
+   "corner": "https://export-download.canva.com/Jilag/DAHd9IJilag/-1/0/0001-3488563426519052733.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQYCGKMUH7IWBH45X%2F20261216%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261216T124820Z&X-Amz-Expires=63138&X-Amz-Signature=e271f9275b1c52f6ffa7c62c6553a19811c26a0bc6215a84a56dc60fe8fd5571&X-Amz-SignedHeaders=host%3Bx-amz-expected-bucket-owner&response-expires=Thu%2C%2017%20Dec%202026%2006%3A20%3A38%20GMT",
+   "divider": "https://export-download.canva.com/WAFJM/DAHd9HWAFJM/-1/0/0001-3693477209671980836.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQYCGKMUH7IWBH45X%2F20261217%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261217T003347Z&X-Amz-Expires=19202&X-Amz-Signature=02af1fbfd42262b2c22321f62a8913a1f713a7e26d9619d3382f2d2f0b40304c&X-Amz-SignedHeaders=host%3Bx-amz-expected-bucket-owner&response-expires=Thu%2C%2017%20Dec%202026%2005%3A53%3A49%20GMT"
+  },
+  {
+   "key": "wc-eucalyptus",
+   "name": "Watercolor Eucalyptus & Greenery",
+   "corner": "https://export-download.canva.com/zEdT4/DAHd9DzEdT4/-1/0/0001-2951509173282273947.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQYCGKMUH7IWBH45X%2F20261216%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261216T195423Z&X-Amz-Expires=35261&X-Amz-Signature=68fb1ab6e1d0cafa69b471a2053602eb5e0b2b64436a6581b7a0d38c5ef95cf6&X-Amz-SignedHeaders=host%3Bx-amz-expected-bucket-owner&response-expires=Thu%2C%2017%20Dec%202026%2005%3A42%3A04%20GMT",
+   "divider": "https://export-download.canva.com/0gDa4/DAHd9O0gDa4/-1/0/0001-4867790815632568508.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQYCGKMUH7IWBH45X%2F20261216%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261216T211615Z&X-Amz-Expires=30845&X-Amz-Signature=651e3fdf7eaf8109a436f8b07dd9bfbe1041699db16190a4c59e37b96f45c2c4&X-Amz-SignedHeaders=host%3Bx-amz-expected-bucket-owner&response-expires=Thu%2C%2017%20Dec%202026%2005%3A50%3A20%20GMT"
+  },
+  {
+   "key": "wc-boho",
+   "name": "Watercolor Boho Pampas",
+   "corner": "https://export-download.canva.com/P8WQk/DAHd9PP8WQk/-1/0/0001-7278342516768075068.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQYCGKMUH7IWBH45X%2F20261216%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261216T061057Z&X-Amz-Expires=86512&X-Amz-Signature=555dbcdc3bb49a2ab3130e01edf272173faa0187d6c2d6ffc3628d93704ff451&X-Amz-SignedHeaders=host%3Bx-amz-expected-bucket-owner&response-expires=Thu%2C%2017%20Dec%202026%2006%3A12%3A49%20GMT",
+   "divider": "https://export-download.canva.com/0gDa4/DAHd9O0gDa4/-1/0/0001-4867790815632568508.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAQYCGKMUH7IWBH45X%2F20261216%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261216T211615Z&X-Amz-Expires=30845&X-Amz-Signature=651e3fdf7eaf8109a436f8b07dd9bfbe1041699db16190a4c59e37b96f45c2c4&X-Amz-SignedHeaders=host%3Bx-amz-expected-bucket-owner&response-expires=Thu%2C%2017%20Dec%202026%2005%3A50%3A20%20GMT"
+  }
+ ]
 }
