@@ -733,6 +733,55 @@ app.delete('/api/admin/watermark', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// Use an album photo as the hero / watermark. Copies the bytes into a new hero/watermark row
+// (never a reference), so deleting the album photo later can't break the cover or background.
+// Same size rules as an upload (hero 2400px, watermark 2000px long edge); hidden photos allowed (admin only).
+let sharpLib = null;
+try { sharpLib = require('sharp'); } catch { /* optional */ }
+async function copyAlbumPhoto(rawId, kind, maxEdge) {
+  const id = typeof rawId === 'number' ? rawId : (typeof rawId === 'string' && /^\d{1,10}$/.test(rawId) ? Number(rawId) : NaN);
+  if (!Number.isInteger(id) || id <= 0 || id > 2147483647) return { error: 'Pick a photo from the album.', status: 400 };
+  const r = await db.q(`SELECT full_data, thumb_data, mime, width, height FROM photos WHERE id=$1 AND kind='album'`, [id]);
+  const p = r.rows[0];
+  if (!p) return { error: 'That photo isn\'t in the album any more.', status: 404 };
+  let full = p.full_data, thumb = p.thumb_data, mime = sniffImage(p.full_data) || p.mime, w = p.width, h = p.height;
+  if (!sniffImage(full)) return { error: 'That photo can\'t be used.', status: 400 };
+  const tooBig = !w || !h || Math.max(w, h) > maxEdge;
+  if (sharpLib && tooBig) {
+    try {
+      const out = await sharpLib(full, { failOn: 'error', limitInputPixels: 60e6 }).rotate()
+        .resize({ width: maxEdge, height: maxEdge, fit: 'inside', withoutEnlargement: true })
+        .jpeg({ quality: 85, mozjpeg: true }).toBuffer({ resolveWithObject: true });
+      full = out.data; mime = 'image/jpeg'; w = out.info.width; h = out.info.height;
+    } catch (e) { console.warn('[from-photo] resize skipped:', e.message); }
+  }
+  const ins = await db.q(
+    `INSERT INTO photos(kind, full_data, thumb_data, mime, width, height, uploader, caption, approved)
+     VALUES ($1,$2,$3,$4,$5,$6,'','',true) RETURNING id`, [kind, full, thumb, mime, w, h]);
+  return { id: ins.rows[0].id };
+}
+
+app.post('/api/admin/hero/from-photo', wrap(async (req, res) => {
+  const out = await copyAlbumPhoto(req.body && req.body.photoId, 'hero', 2400);
+  if (out.error) return bad(res, out.error, out.status);
+  const c = await db.getContent();
+  const old = c.heroPhotoId;
+  await db.setSetting('content', { ...c, heroPhotoId: out.id });
+  if (old) await db.q(`DELETE FROM photos WHERE id=$1 AND kind='hero'`, [old]);
+  res.json({ ok: true, heroUrl: `/photo/${out.id}/full` });
+}));
+
+app.post('/api/admin/watermark/from-photo', wrap(async (req, res) => {
+  const out = await copyAlbumPhoto(req.body && req.body.photoId, 'watermark', 2000);
+  if (out.error) return bad(res, out.error, out.status);
+  const c = await db.getContent();
+  const old = c.watermarkPhotoId;
+  const next = { ...c, watermarkPhotoId: out.id };
+  await db.setSetting('content', next);
+  if (old) await db.q(`DELETE FROM photos WHERE id=$1 AND kind='watermark'`, [old]);
+  res.json({ ok: true, watermarkUrl: publicContent(next).watermarkUrl });
+}));
+
 // Wedding party
 const PARTY_SIDES = ['bride', 'groom', 'both'];
 async function partyList() {
@@ -899,8 +948,18 @@ app.get('/api/admin/sms/optouts', wrap(async (req, res) => {
 
 // Photos admin
 app.get('/api/admin/photos', wrap(async (req, res) => {
-  const r = await db.q(`SELECT id, uploader, caption, approved, width, height, created_at FROM photos WHERE kind='album' ORDER BY id DESC`);
-  res.json({ photos: r.rows });
+  // No params → every album photo (Photos tab). ?limit=&before= → one page (album picker), newest first.
+  if (req.query.limit === undefined) {
+    const r = await db.q(`SELECT id, uploader, caption, approved, width, height, created_at FROM photos WHERE kind='album' ORDER BY id DESC`);
+    return res.json({ photos: r.rows });
+  }
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 24, 1), 60);
+  const before = parseInt(req.query.before, 10);
+  const r = await db.q(
+    `SELECT id, uploader, caption, approved, width, height FROM photos
+      WHERE kind='album' ${Number.isFinite(before) ? 'AND id < $2' : ''} ORDER BY id DESC LIMIT $1`,
+    Number.isFinite(before) ? [limit + 1, before] : [limit + 1]);
+  res.json({ photos: r.rows.slice(0, limit), more: r.rows.length > limit });
 }));
 app.put('/api/admin/photos/:id', wrap(async (req, res) => {
   await db.q(`UPDATE photos SET approved=$1 WHERE id=$2 AND kind='album'`, [req.body.approved === true, parseInt(req.params.id, 10)]);

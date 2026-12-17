@@ -137,6 +137,13 @@
     aapi('/api/admin/content').then((d) => tintHeader(d.content.theme)).catch(() => {});
     if (S.booted) { go(S.tab, true); return; }
     S.booted = true;
+    // Pull down to refresh (home-screen app): re-load the current tab's data, stay signed in.
+    W.setRefresh(async () => {
+      if (S.dirty) { toast('Save your changes first, then pull to refresh.'); return; }
+      await go(S.tab, true);
+      aapi('/api/admin/content').then((d) => tintHeader(d.content.theme)).catch(() => {});
+      toast('Updated');
+    });
     $('savebar-btn').addEventListener('click', () => S.saveFn && S.saveFn());
     window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
     window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (t !== S.tab && TABS.some((x) => x[0] === t)) go(t, true); });
@@ -154,7 +161,7 @@
     const v = clear(view());
     v.append(loading());
     window.scrollTo(0, 0);
-    ({ dash: renderDash, guests: renderGuests, updates: renderUpdates, content: renderContent, party: renderParty, registry: renderRegistry, photos: renderPhotos, settings: renderSettings })[tab]()
+    return ({ dash: renderDash, guests: renderGuests, updates: renderUpdates, content: renderContent, party: renderParty, registry: renderRegistry, photos: renderPhotos, settings: renderSettings })[tab]()
       .catch((e) => { clear(view()).append(errBox(e.message)); });
   }
 
@@ -624,8 +631,13 @@
       try { await aapi('/api/admin/hero', { method: 'DELETE' }); setPrev(null); rm.classList.add('hidden'); toast('Hero photo removed'); } catch (e) { toast(e.message); }
     }, 'btn-link danger');
     if (!c.heroUrl) rm.classList.add('hidden');
+    const heroPick = btn('Choose from album', async () => {
+      const out = await pickFromAlbum('hero');
+      if (!out) return;
+      setPrev(out.heroUrl); c.heroUrl = out.heroUrl; status.textContent = 'Hero photo updated.'; rm.classList.remove('hidden');
+    }, 'btn btn-ghost btn-sm');
     v.append(panel('Hero photo', 'The big photo at the top of the site. Landscape photos look best. Saves right away.', prev, file,
-      el('div', { class: 'acts', style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, el('label', { for: 'hero-file', class: 'btn btn-sm', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, c.heroUrl ? 'Replace photo' : 'Upload photo'), rm), status));
+      el('div', { class: 'acts', style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, el('label', { for: 'hero-file', class: 'btn btn-sm', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, c.heroUrl ? 'Replace photo' : 'Upload photo'), heroPick, rm), status));
 
 
     // ---------- wedding colors (saved with "Save changes") ----------
@@ -753,10 +765,16 @@
       } catch (e) { wstatus.textContent = e.message; }
       wfile.value = '';
     });
+    const wpick = btn('Choose from album', async () => {
+      const out = await pickFromAlbum('watermark');
+      if (!out) return;
+      wm.url = out.watermarkUrl; drawW(); wstatus.textContent = 'Watermark photo updated.';
+      wrm.classList.remove('hidden'); wctl.classList.remove('hidden'); wlbl.textContent = 'Replace photo';
+    }, 'btn btn-ghost btn-sm');
     if (!wm.url) { wrm.classList.add('hidden'); wctl.classList.add('hidden'); }
     drawW();
     v.append(panel('Background watermark photo', 'A faint photo behind every page (home, RSVP, photos). Saves right away.', wprev, wfile,
-      el('div', { class: 'wm-acts' }, wlbl, wrm), wctl, wstatus));
+      el('div', { class: 'wm-acts' }, wlbl, wpick, wrm), wctl, wstatus));
 
     v.append(el('div', { style: 'margin-top:10px' }, btn('Save changes', () => save(), 'btn btn-block')));
 
@@ -937,6 +955,67 @@
   }
 
   // ---------- photos ----------
+  // ---------- choose a cover / background photo from the album ----------
+  const USE_AS = {
+    hero: { url: '/api/admin/hero/from-photo', title: 'Choose a cover photo', act: 'Use as cover photo', done: 'Cover photo updated' },
+    watermark: { url: '/api/admin/watermark/from-photo', title: 'Choose a background photo', act: 'Use as background', done: 'Background photo updated' },
+  };
+  async function usePhotoAs(kind, id) {
+    const out = await aapi(USE_AS[kind].url, { method: 'POST', json: { photoId: id } });
+    toast(USE_AS[kind].done);
+    return out;
+  }
+  // Opens a sheet: album thumbnails (paged) → tap one → preview → confirm. Resolves with the server reply, or null.
+  function pickFromAlbum(kind) {
+    const cfg = USE_AS[kind];
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; resolve(v); } };
+      const body = el('div', { class: 'picker' });
+      const grid = el('div', { class: 'pk-grid' });
+      const moreBtn = btn('Load more photos', () => loadPage(), 'btn btn-ghost btn-sm btn-block hidden');
+      const listView = el('div', null, el('p', { class: 'sub' }, 'Tap a photo to preview it. Hidden photos can be used too.'), grid, moreBtn);
+      const pv = el('div', { class: 'hidden' });
+      body.append(listView, pv);
+      let before = null;
+      async function loadPage() {
+        busy(moreBtn, true, 'Loading…');
+        try {
+          const d = await aapi('/api/admin/photos?limit=24' + (before ? '&before=' + before : ''));
+          if (!d.photos.length && !before) grid.replaceWith(el('div', { class: 'empty-state' }, 'No photos in the album yet. Add some on the Photos tab.'));
+          d.photos.forEach((p) => grid.append(el('button', { type: 'button', class: 'pk-item' + (p.approved ? '' : ' off'), 'aria-label': 'Preview photo' + (p.caption ? ': ' + p.caption : ''), onclick: () => preview(p) },
+            el('img', { src: `/photo/${p.id}/thumb`, alt: '', loading: 'lazy' }), p.approved ? null : el('span', { class: 'pk-tag' }, 'Hidden'))));
+          if (d.photos.length) before = d.photos[d.photos.length - 1].id;
+          busy(moreBtn, false);
+          moreBtn.classList.toggle('hidden', !d.more);
+        } catch (e) { busy(moreBtn, false); toast(e.message); }
+      }
+      function preview(p) {
+        const y = box ? box.scrollTop : 0;
+        const use = btn(cfg.act, async () => {
+          busy(use, true, 'Saving…');
+          try { const out = await usePhotoAs(kind, p.id); finish(out); close(); } catch (e) { busy(use, false); toast(e.message); }
+        }, 'btn btn-sm');
+        clear(pv).append(
+          el('div', { class: kind === 'hero' ? 'pk-prev hero' : 'pk-prev' }, el('img', { src: `/photo/${p.id}/full`, alt: p.caption || 'Selected photo' })),
+          p.caption ? el('p', { class: 'small muted' }, p.caption) : null,
+          el('div', { class: 'pk-acts' }, btn('All photos', () => { pv.classList.add('hidden'); listView.classList.remove('hidden'); if (box) box.scrollTop = y; }, 'btn btn-ghost btn-sm'), use));
+        listView.classList.add('hidden');
+        pv.classList.remove('hidden');
+        if (box) box.scrollTop = 0;
+      }
+      const closeM = modal(cfg.title, body, (c) => [btn('Cancel', c, 'btn btn-ghost btn-sm')]);
+      const bg = document.querySelector('.modal-bg:last-of-type');
+      const box = bg && bg.querySelector('.modal');
+      if (box) box.classList.add('modal-wide');
+      // resolve null when closed any other way (Cancel, backdrop, Escape)
+      const mo = new MutationObserver(() => { if (bg && !bg.isConnected) { mo.disconnect(); finish(null); } });
+      mo.observe(document.body, { childList: true });
+      function close() { closeM(); }
+      loadPage();
+    });
+  }
+
   async function photosList(b, mode) {
     const { photos } = await aapi('/api/admin/photos');
     const shown = photos.filter((p) => (mode === 'pending' ? !p.approved : mode === 'live' ? p.approved : true));
@@ -950,7 +1029,9 @@
         el('div', { class: 'meta' }, el('div', null, p.approved ? pill('Showing', 'yes') : pill('Hidden', 'gold')), el('div', { class: 'c' }, p.uploader ? `By ${p.uploader}` : 'Guest'), p.caption ? el('div', { class: 'c' }, p.caption) : null),
         el('div', { class: 'acts' },
           el('button', { type: 'button', class: 'ok', onclick: async () => { try { await aapi('/api/admin/photos/' + p.id, { method: 'PUT', json: { approved: !p.approved } }); toast(p.approved ? 'Hidden from album' : 'Approved'); photosList(b, mode); } catch (e) { toast(e.message); } } }, p.approved ? 'Hide' : 'Approve'),
-          el('button', { type: 'button', class: 'del', onclick: async () => { if (!confirm('Delete this photo permanently?')) return; try { await aapi('/api/admin/photos/' + p.id, { method: 'DELETE' }); toast('Photo deleted'); photosList(b, mode); } catch (e) { toast(e.message); } } }, 'Delete')));
+          el('button', { type: 'button', class: 'del', onclick: async () => { if (!confirm('Delete this photo permanently?')) return; try { await aapi('/api/admin/photos/' + p.id, { method: 'DELETE' }); toast('Photo deleted'); photosList(b, mode); } catch (e) { toast(e.message); } } }, 'Delete'),
+          el('button', { type: 'button', class: 'use', onclick: async (e) => { if (!confirm('Use this photo as the cover (hero) photo? It replaces the current one.')) return; const bt = e.currentTarget; busy(bt, true, 'Saving…'); try { await usePhotoAs('hero', p.id); } catch (er) { toast(er.message); } busy(bt, false); } }, 'Set as cover'),
+          el('button', { type: 'button', class: 'use', onclick: async (e) => { if (!confirm('Use this photo as the faint background photo? It replaces the current one.')) return; const bt = e.currentTarget; busy(bt, true, 'Saving…'); try { await usePhotoAs('watermark', p.id); } catch (er) { toast(er.message); } busy(bt, false); } }, 'Set as background')));
       g.append(card);
     });
     b.append(g);

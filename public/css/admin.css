@@ -134,6 +134,22 @@ body.admin { background: #F6F2EA; font-size: 16px; }
 .pcard .acts button { min-height: 38px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; font: 400 13px var(--sans); }
 .pcard .acts .ok { color: var(--sage-dark); }
 .pcard .acts .del { color: var(--danger); }
+.pcard .acts .use { color: var(--ink); font-size: 12px; line-height: 1.2; padding: 4px; }
+
+/* album picker (cover / background) */
+.modal.modal-wide { max-width: 760px; }
+.pk-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+@media (min-width: 560px) { .pk-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; } }
+.pk-item { position: relative; aspect-ratio: 1; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--ivory-2); cursor: pointer; min-width: 0; }
+.pk-item img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pk-item.off img { opacity: .55; }
+.pk-item:focus-visible { outline: 3px solid var(--gold); outline-offset: 1px; }
+.pk-tag { position: absolute; left: 4px; bottom: 4px; background: rgba(255,255,255,.92); color: var(--ink); font-size: 11px; line-height: 1; padding: 4px 6px; border-radius: 6px; }
+.pk-prev { width: 100%; border-radius: 12px; overflow: hidden; background: var(--ivory-2); border: 1px solid var(--line); margin-bottom: 10px; }
+.pk-prev img { width: 100%; max-height: 56svh; object-fit: contain; }
+.pk-prev.hero { position: relative; aspect-ratio: 16 / 9; min-height: 0; }
+.pk-prev.hero img { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: cover; }
+.pk-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 
 /* texting */
 .counter { font-size: 13px; color: var(--muted); text-align: right; margin-top: 4px; }

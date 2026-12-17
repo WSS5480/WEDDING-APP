@@ -202,6 +202,92 @@
     body.classList.toggle('wm-scroll', c.watermarkStyle === 'scroll');
   }
 
-  window.W = { el, clear, icon, api, fmtTime, fmtDateISO, fmtDay, fmtStamp, paragraphs, mapsUrl, prettyPhone, coupleNode, toast, copyText, initNav, initReveal, fillChrome };
+  // ---------- pull down to refresh ----------
+  // Browsers already do this natively in a normal tab, so ours only runs where there's no native one:
+  // the site saved to the iPhone/Android home screen (standalone). That way a pull never refreshes twice.
+  // localStorage 'ptr' = 'on' forces it on (testing). Pages may set a handler with W.setRefresh(fn → promise);
+  // the default is a full reload.
+  let refreshFn = null;
+  function setRefresh(fn) { refreshFn = fn; }
+  function ptrWanted() {
+    try { if (localStorage.getItem('ptr') === 'on') return true; } catch { /* ignore */ }
+    const standalone = window.navigator.standalone === true ||
+      (window.matchMedia && (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches));
+    return !!standalone && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+  }
+  // Is something open on top of the page (modal, lightbox, upload sheet, menu) that owns the touch?
+  function overlayOpen() {
+    return document.body.style.overflow === 'hidden' ||
+      !!document.querySelector('.modal-bg, .lb.open, .sheet.open, .mobile-menu.open');
+  }
+  // Touch started inside something that scrolls on its own and isn't at its top, or a control that drags.
+  function blockedTarget(t) {
+    for (let n = t; n && n !== document.body && n.nodeType === 1; n = n.parentElement) {
+      if (n.matches('input, textarea, select, [contenteditable], [data-no-ptr]')) return true;
+      const oy = getComputedStyle(n).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight && n.scrollTop > 0) return true;
+    }
+    return false;
+  }
+  function initPullRefresh() {
+    if (!ptrWanted()) return;
+    const THRESHOLD = 70; // px the indicator must travel before letting go refreshes
+    const MAX = 110;
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const ind = el('div', { class: 'ptr' + (still ? ' still' : ''), 'aria-hidden': 'true' }, el('div', { class: 'ptr-dot' }, el('span', { class: 'ptr-arrow' }, '↓')));
+    const live = el('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' });
+    document.body.append(ind, live);
+    let y0 = null, x0 = null, pull = 0, active = false, busyNow = false;
+    const atTop = () => (window.scrollY || document.documentElement.scrollTop || 0) <= 0;
+    const draw = (d) => {
+      ind.style.transform = `translate(-50%, ${Math.round(d - 56)}px)`;
+      ind.style.opacity = d > 4 ? String(Math.min(1, d / THRESHOLD)) : '0';
+      ind.classList.toggle('ready', d >= THRESHOLD);
+      if (!still) ind.querySelector('.ptr-arrow').style.transform = `rotate(${Math.min(180, (d / THRESHOLD) * 180)}deg)`;
+    };
+    const reset = () => { ind.classList.remove('spin', 'ready', 'dragging'); draw(0); };
+    document.addEventListener('touchstart', (e) => {
+      y0 = x0 = null; active = false; pull = 0;
+      if (busyNow || e.touches.length !== 1 || !atTop() || overlayOpen() || blockedTarget(e.target)) return;
+      y0 = e.touches[0].clientY; x0 = e.touches[0].clientX;
+    }, { passive: true });
+    document.addEventListener('touchmove', (e) => {
+      if (y0 == null) return;
+      if (e.touches.length !== 1 || overlayOpen()) { y0 = null; if (active) { active = false; reset(); } return; }
+      const dy = e.touches[0].clientY - y0;
+      const dx = e.touches[0].clientX - x0;
+      if (!active) {
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { y0 = null; return; } // sideways swipe: not ours
+        if (dy < 0 || !atTop()) { y0 = null; return; } // scrolling up / page moved: not ours
+        if (dy < 8) return;
+        active = true;
+        ind.classList.add('dragging');
+      }
+      pull = Math.min(MAX, Math.max(0, (dy - 8) * 0.6));
+      if (e.cancelable) e.preventDefault(); // hold the page still while pulling (no rubber-band)
+      draw(pull);
+    }, { passive: false });
+    const end = async () => {
+      if (!active) { y0 = null; return; }
+      active = false; y0 = null;
+      ind.classList.remove('dragging');
+      if (pull < THRESHOLD) { reset(); return; }
+      busyNow = true;
+      ind.classList.add('spin');
+      draw(THRESHOLD);
+      live.textContent = 'Refreshing…';
+      try {
+        if (refreshFn) { await refreshFn(); live.textContent = 'Updated.'; } else { location.reload(); return; }
+      } catch { live.textContent = ''; }
+      await new Promise((r) => setTimeout(r, still ? 0 : 250));
+      busyNow = false;
+      reset();
+    };
+    document.addEventListener('touchend', end, { passive: true });
+    document.addEventListener('touchcancel', () => { if (active) { active = false; y0 = null; reset(); } }, { passive: true });
+  }
+
+  window.W = { el, clear, icon, api, fmtTime, fmtDateISO, fmtDay, fmtStamp, paragraphs, mapsUrl, prettyPhone, coupleNode, toast, copyText, initNav, initReveal, fillChrome, setRefresh };
   document.addEventListener('DOMContentLoaded', initNav);
+  document.addEventListener('DOMContentLoaded', initPullRefresh);
 })();

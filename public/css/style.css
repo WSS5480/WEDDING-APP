@@ -452,3 +452,14 @@ body.has-watermark :is(.btn, .countdown .unit) { text-shadow: none; }
 /* Plain sections get a light veil too (alt sections already have one), and small accent labels go a shade deeper. */
 body.has-watermark .section:not(.alt) { background: color-mix(in srgb, var(--ivory) 35%, transparent); }
 body.has-watermark main .label:not(.hero.has-photo .label) { color: color-mix(in srgb, var(--gold-ink) 62%, var(--ink)); }
+
+/* pull down to refresh (home-screen app only — see common.js) */
+.ptr { position: fixed; top: env(safe-area-inset-top, 0px); left: 50%; z-index: 90; transform: translate(-50%, -56px); opacity: 0; pointer-events: none; transition: transform .25s ease, opacity .25s ease; }
+.ptr.dragging { transition: none; }
+.ptr-dot { width: 40px; height: 40px; border-radius: 50%; background: var(--paper, #fff); color: var(--sage-dark); border: 1px solid var(--gold); box-shadow: 0 4px 14px rgba(0,0,0,.14); display: grid; place-items: center; font-size: 20px; line-height: 1; }
+.ptr.ready .ptr-dot { background: var(--sage); color: var(--on-primary, #fff); border-color: var(--sage); }
+.ptr-arrow { display: block; }
+.ptr.spin .ptr-arrow { font-size: 0; width: 18px; height: 18px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: ptr-spin .8s linear infinite; }
+.ptr.still, .ptr.still .ptr-arrow { transition: none; }
+.ptr.still.spin .ptr-arrow { animation: none; border-right-color: currentColor; opacity: .7; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
