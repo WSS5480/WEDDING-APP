@@ -479,8 +479,11 @@ app.post('/api/rsvp', wrap(async (req, res) => {
     if (e.code === '23505') return bad(res, 'That phone number is already on another RSVP. Use the edit link you received, or contact the couple.', 409);
     throw e;
   }
-  // Opting in again on the site clears a previous STOP.
-  if (d.sms_opt_in && d.phone) await db.q(`DELETE FROM sms_optouts WHERE phone=$1`, [d.phone]);
+  // Opting in again on the site clears a previous STOP — and counts as a new opt-in, so the confirmation goes out.
+  if (d.sms_opt_in && d.phone) {
+    const del = await db.q(`DELETE FROM sms_optouts WHERE phone=$1 RETURNING phone`, [d.phone]);
+    if (del.rows.length) prev = null;
+  }
   res.json({ ok: true, updated: !!target, rsvp: rsvpOut(row) });
   maybeConfirmOptIn(prev, { id: row.id, name: d.name, phone: d.phone, sms_opt_in: d.sms_opt_in }, c);
 }));
