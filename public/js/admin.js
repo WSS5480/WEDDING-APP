@@ -906,7 +906,7 @@
     const flPct = el('output', { class: 'wm-pct' }, flc.opacity + '%');
     const flOp = el('input', { type: 'range', min: 40, max: 100, step: 5, value: flc.opacity, 'aria-label': 'Flower opacity', class: 'range' });
     flOp.addEventListener('input', () => { flc.opacity = Number(flOp.value); flPct.textContent = flOp.value + '%'; drawFlPrev(); saveFl(); });
-    const flMotion = toggle('Gentle motion', 'A slow, subtle sway on the hero flowers. Off for anyone whose phone asks for reduced motion.', flc.motion, (on) => { flc.motion = on; saveFl(); });
+    const flMotion = toggle('Gentle motion', 'A slow, subtle sway on the flowers. Off for anyone whose phone asks for reduced motion.', flc.motion, (on) => { flc.motion = on; drawFlPrev(); saveFl(); });
     // Live preview: a mini home page — hero with corners, a divider, and a section with its corner accent.
     const flPrev = el('div', { class: 'flp', 'aria-hidden': 'true' });
     function drawFlPrev() {

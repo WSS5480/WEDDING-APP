@@ -263,7 +263,7 @@ function normFlorals(f) {
 function cleanFlorals(f) {
   if (!f || typeof f !== 'object' || Array.isArray(f)) return { error: 'Flowers settings must be an object.' };
   const keys = Object.keys(f);
-  if (keys.some((k) => !(k in FL_DEFAULT))) return { error: 'Unknown flowers setting.' };
+  if (keys.some((k) => !Object.prototype.hasOwnProperty.call(FL_DEFAULT, k))) return { error: 'Unknown flowers setting.' };
   if (!FL_STYLES.includes(f.style)) return { error: 'Unknown flower style.' };
   if (!FL_PLACEMENTS.includes(f.placement)) return { error: 'Unknown flower placement.' };
   if (!FL_SIZES.includes(f.size)) return { error: 'Flower size must be small, medium or large.' };

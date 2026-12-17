@@ -526,7 +526,7 @@ body.fl-throughout main > .section > :not(.fl-layer), body.fl-on .page-head > :n
   body.fl-motion .fl-hero .fl-corner.tl { animation: fl-sway-tl 9s ease-in-out infinite alternate; will-change: transform; }
   body.fl-motion .fl-hero .fl-corner.br { animation: fl-sway-br 10s ease-in-out infinite alternate; will-change: transform; }
   body.fl-motion .fl-sec .fl-accent { animation: fl-sway-tl 11s ease-in-out infinite alternate; transform-origin: 0 0; }
-  body.fl-motion .fl-sec.right .fl-accent { animation-name: fl-sway-tr; transform-origin: 100% 0; }
+  body.fl-motion .fl-sec.right .fl-accent { animation-name: fl-sway-tr; transform-origin: 50% 0; /* mirror about the centre (100% would flip it off-screen) */ }
 }
 @keyframes fl-sway-tl { from { transform: rotate(-1.2deg); } to { transform: rotate(1.4deg); } }
 @keyframes fl-sway-br { from { transform: rotate(178.8deg); } to { transform: rotate(181.3deg); } }

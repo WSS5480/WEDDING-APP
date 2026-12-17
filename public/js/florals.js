@@ -418,7 +418,7 @@
   function markup(style, part) {
     const key = style + ':' + part;
     if (cache[key]) return cache[key];
-    const art = ART[style] && ART[style][part];
+    const art = Object.prototype.hasOwnProperty.call(ART, style) && ART[style][part];
     if (!art) return '';
     const c = new Ctx('__ID__', style === 'lineart', SEEDS[part] + style.length);
     art(c);
@@ -437,5 +437,5 @@
     return svg;
   }
 
-  window.Florals = { STYLES, node, markup, has: (s) => !!ART[s] };
+  window.Florals = { STYLES, node, markup, has: (s) => typeof s === 'string' && Object.prototype.hasOwnProperty.call(ART, s) };
 })();
