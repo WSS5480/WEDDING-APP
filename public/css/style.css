@@ -533,11 +533,14 @@ body.fl-throughout main > .section > :not(.fl-layer), body.fl-on .page-head > :n
 .fl-div { display: flex; justify-content: center; margin: 16px auto 0; pointer-events: none; }
 /* Gentle motion (opt-in, never with reduced motion) */
 @media (prefers-reduced-motion: no-preference) {
-  body.fl-motion .fl-hero .fl-corner.tl { animation: fl-sway-tl 9s ease-in-out infinite alternate; will-change: transform; }
-  body.fl-motion .fl-hero .fl-corner.br { animation: fl-sway-br 10s ease-in-out infinite alternate; will-change: transform; }
-  body.fl-motion .fl-sec .fl-accent { animation: fl-sway-tl 11s ease-in-out infinite alternate; transform-origin: 0 0; }
+  /* Visible but gentle: a slow breeze sway (about ±3°) with a slight breath in scale. */
+  body.fl-motion .fl-hero .fl-corner.tl { animation: fl-sway-tl 6.5s ease-in-out infinite alternate; will-change: transform; }
+  body.fl-motion .fl-hero .fl-corner.br { animation: fl-sway-br 7.5s ease-in-out infinite alternate; will-change: transform; }
+  body.fl-motion .fl-sec .fl-accent { animation: fl-sway-tl 8s ease-in-out infinite alternate; transform-origin: 0 0; }
   body.fl-motion .fl-sec.right .fl-accent { animation-name: fl-sway-tr; transform-origin: 50% 0; /* mirror about the centre (100% would flip it off-screen) */ }
+  body.fl-motion .ornament .fl, body.fl-motion .fl-div .fl { animation: fl-sway-div 5.5s ease-in-out infinite alternate; transform-origin: 50% 50%; }
 }
-@keyframes fl-sway-tl { from { transform: rotate(-1.2deg); } to { transform: rotate(1.4deg); } }
-@keyframes fl-sway-br { from { transform: rotate(178.8deg); } to { transform: rotate(181.3deg); } }
-@keyframes fl-sway-tr { from { transform: scaleX(-1) rotate(-1.2deg); } to { transform: scaleX(-1) rotate(1.4deg); } }
+@keyframes fl-sway-tl { from { transform: rotate(-2.6deg) scale(1); } to { transform: rotate(3deg) scale(1.025); } }
+@keyframes fl-sway-br { from { transform: rotate(177.4deg) scale(1); } to { transform: rotate(183deg) scale(1.025); } }
+@keyframes fl-sway-tr { from { transform: scaleX(-1) rotate(-2.6deg); } to { transform: scaleX(-1) rotate(3deg) scale(1.025); } }
+@keyframes fl-sway-div { from { transform: rotate(-2deg) translateY(0); } to { transform: rotate(2deg) translateY(-2px); } }
