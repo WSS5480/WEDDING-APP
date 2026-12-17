@@ -71,7 +71,7 @@ fs.mkdirSync(OUT, { recursive: true });
     await page.click('.tile:nth-child(2)');
     await page.waitForSelector('.backbar');
     await shot('admin-drill-attending');
-    for (const t of ['guests', 'updates', 'content', 'registry', 'photos', 'settings']) {
+    for (const t of ['guests', 'updates', 'content', 'party', 'registry', 'photos', 'settings']) {
       await page.click('#tab-' + t);
       await page.waitForTimeout(500);
       await shot('admin-' + t);

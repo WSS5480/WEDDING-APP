@@ -8,6 +8,8 @@ const multer = require('multer');
 const db = require('./lib/db');
 const sms = require('./lib/sms');
 const U = require('./lib/util');
+const theme = require('./lib/theme');
+const importer = require('./lib/importer');
 
 const PORT = process.env.PORT || 3000;
 const DEFAULT_PIN = '2026';
@@ -167,17 +169,29 @@ async function sendPage(req, res, file, suffix) {
   const desc = `${couple} are getting married${dateText ? ' on ' + dateText : ''}${c.city ? ' in ' + c.city : ''}. RSVP, details, registry and photos.`;
   const base = baseUrl(req);
   const ogImage = c.heroPhotoId ? `${base}/photo/${c.heroPhotoId}/full` : `${base}/og-default.svg`;
-  const html = readHtml(file)
-    .replace(/{{TITLE}}/g, U.escHtml(title))
-    .replace(/{{DESC}}/g, U.escHtml(desc))
-    .replace(/{{OG_IMAGE}}/g, U.escHtml(ogImage))
-    .replace(/{{URL}}/g, U.escHtml(base + req.path));
+  // One pass over the template, so text the couple typed is never re-scanned for placeholders.
+  const vars = {
+    TITLE: U.escHtml(title),
+    DESC: U.escHtml(desc),
+    OG_IMAGE: U.escHtml(ogImage),
+    URL: U.escHtml(base + req.path),
+    COUPLE: U.escHtml(couple),
+    SITE_TITLE: U.escHtml(c.siteTitle || couple),
+    SITE_URL: U.escHtml(base),
+    CONTACT: c.contactEmail ? `<a href="mailto:${U.escHtml(c.contactEmail)}">${U.escHtml(c.contactEmail)}</a>` : 'the couple through the RSVP page',
+    // Wedding colors: only strict #RRGGBB values reach this (lib/theme.js), so the style block can't be injected into.
+    THEME: `<style id="theme">${theme.themeCss(c.colors)}</style>`,
+    THEME_COLOR: theme.normalize(c.colors).background,
+  };
+  const html = readHtml(file).replace(/{{([A-Z_]+)}}/g, (m, k) => (k in vars ? vars[k] : m));
   res.set('Cache-Control', 'no-cache').type('html').send(html);
 }
 
 app.get('/', wrap((req, res) => sendPage(req, res, 'index.html')));
 app.get('/rsvp', wrap((req, res) => sendPage(req, res, 'rsvp.html', 'RSVP')));
 app.get('/photos', wrap((req, res) => sendPage(req, res, 'photos.html', 'Photos')));
+app.get('/privacy', wrap((req, res) => sendPage(req, res, 'privacy.html', 'Privacy Policy')));
+app.get('/terms', wrap((req, res) => sendPage(req, res, 'terms.html', 'SMS Terms')));
 app.get('/admin', (req, res) => {
   res.set('Cache-Control', 'no-store').sendFile(path.join(__dirname, 'views', 'admin.html'));
 });
@@ -214,6 +228,12 @@ app.use(express.static(path.join(__dirname, 'public'), {
 }));
 
 // ---------- public API ----------
+const WM_MIN = 0.03, WM_MAX = 0.30, WM_DEFAULT = 0.10;
+function wmOpacity(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return WM_DEFAULT;
+  return Math.round(Math.min(WM_MAX, Math.max(WM_MIN, n)) * 100) / 100;
+}
 function publicContent(c) {
   const out = { ...c };
   out.couple = coupleName(c);
@@ -222,18 +242,29 @@ function publicContent(c) {
   out.rsvpDeadlineAt = rsvpDeadlineAt(c);
   out.rsvpOpen = rsvpIsOpen(c);
   out.heroUrl = c.heroPhotoId ? `/photo/${c.heroPhotoId}/full` : null;
+  // ?v= busts caches when the watermark is replaced (the id changes with every upload).
+  out.watermarkUrl = c.watermarkPhotoId ? `/photo/${c.watermarkPhotoId}/full?v=${c.watermarkPhotoId}` : null;
+  out.watermarkOpacity = wmOpacity(c.watermarkOpacity);
+  out.watermarkStyle = c.watermarkStyle === 'scroll' ? 'scroll' : 'fixed';
+  out.colors = theme.normalize(c.colors);
+  out.colorsDefault = theme.DEFAULT_COLORS;
+  out.theme = theme.themeVars(c.colors);
+  out.partyGroupBySide = c.partyGroupBySide === true;
   return out;
 }
 
 app.get('/api/site', wrap(async (req, res) => {
   const c = await db.getContent();
-  const [updates, photos, count] = await Promise.all([
+  const [updates, photos, count, party] = await Promise.all([
     db.q(`SELECT id, body, created_at FROM updates ORDER BY created_at DESC, id DESC LIMIT 30`),
     db.q(`SELECT id, uploader, caption, width, height FROM photos WHERE kind='album' AND approved ORDER BY id DESC LIMIT 8`),
     db.q(`SELECT count(*)::int AS n FROM photos WHERE kind='album' AND approved`),
+    partyList(),
   ]);
   res.set('Cache-Control', 'no-cache');
-  res.json({ content: publicContent(c), updates: updates.rows, photos: photos.rows, photoCount: count.rows[0].n });
+  const content = publicContent(c);
+  content.partyCount = party.length;
+  res.json({ content, updates: updates.rows, photos: photos.rows, photoCount: count.rows[0].n, party });
 }));
 
 const rsvpLimiter = U.rateLimiter({ windowMs: 10 * 60 * 1000, max: 20 });
@@ -389,7 +420,7 @@ app.get('/photo/:id/:size(full|thumb)', wrap(async (req, res) => {
   const r = await db.q(`SELECT ${col} AS data, mime, approved, kind FROM photos WHERE id=$1`, [id]);
   const p = r.rows[0];
   if (!p) return res.sendStatus(404);
-  const visible = p.approved || p.kind === 'hero';
+  const visible = p.approved || ['hero', 'watermark', 'party'].includes(p.kind);
   if (!visible && !(await isAdmin(req))) return res.sendStatus(404);
   res.set('Cache-Control', visible ? 'public, max-age=604800' : 'private, no-store');
   if (req.query.download) res.set('Content-Disposition', `attachment; filename="wedding-photo-${id}.jpg"`);
@@ -399,6 +430,7 @@ app.get('/photo/:id/:size(full|thumb)', wrap(async (req, res) => {
 // Twilio inbound webhook (STOP / START handling)
 const STOP_WORDS = new Set(['STOP', 'STOPALL', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT', 'OPTOUT', 'REVOKE']);
 const START_WORDS = new Set(['START', 'UNSTOP', 'YES', 'OPTIN']);
+const HELP_WORDS = new Set(['HELP', 'INFO']);
 app.post('/sms/inbound', express.urlencoded({ extended: false, limit: '50kb' }), wrap(async (req, res) => {
   const sig = req.get('x-twilio-signature');
   const urls = [
@@ -416,6 +448,10 @@ app.post('/sms/inbound', express.urlencoded({ extended: false, limit: '50kb' }),
     await db.q(`INSERT INTO sms_optouts(phone) VALUES ($1) ON CONFLICT (phone) DO UPDATE SET opted_out_at=now()`, [phone]);
   } else if (phone && START_WORDS.has(word)) {
     await db.q(`DELETE FROM sms_optouts WHERE phone=$1`, [phone]);
+  } else if (HELP_WORDS.has(word)) {
+    const c = await db.getContent();
+    const msg = `${coupleName(c)} wedding updates. Reply STOP to opt out. Msg & data rates may apply. Contact: ${c.contactEmail || baseUrl(req) + '/terms'}`;
+    return res.type('text/xml').send(`<?xml version="1.0" encoding="UTF-8"?><Response><Message>${U.escHtml(msg)}</Message></Response>`);
   }
   res.type('text/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
 }));
@@ -588,7 +624,31 @@ function cleanContent(body) {
     if (!(n >= 1 && n <= 10)) return { error: 'Max party size must be between 1 and 10.' };
     out.maxParty = n;
   }
-  for (const k of ['rsvpForceOpen', 'photosRequireApproval']) if (k in b) out[k] = b[k] === true;
+  for (const k of ['rsvpForceOpen', 'photosRequireApproval', 'partyGroupBySide']) if (k in b) out[k] = b[k] === true;
+  if ('colors' in b) {
+    if (b.colors === null) out.colors = null; // reset to default palette
+    else {
+      const x = b.colors;
+      if (typeof x !== 'object' || Array.isArray(x)) return { error: 'Colors must be a set of hex values.' };
+      const keys = Object.keys(theme.DEFAULT_COLORS);
+      if (!keys.every((k) => theme.isHex(x[k]))) return { error: 'Each color must be a hex value like #5E6B4E.' };
+      out.colors = Object.fromEntries(keys.map((k) => [k, x[k].toUpperCase()]));
+    }
+  }
+  if ('contactEmail' in b) {
+    const e = U.clampStr(b.contactEmail, 160);
+    if (e && !/^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(e)) return { error: 'Contact email doesn\'t look right.' };
+    out.contactEmail = e;
+  }
+  if ('watermarkOpacity' in b) {
+    const n = Number(b.watermarkOpacity);
+    if (!Number.isFinite(n) || n < WM_MIN - 1e-9 || n > WM_MAX + 1e-9) return { error: 'Watermark strength must be between 3% and 30%.' };
+    out.watermarkOpacity = wmOpacity(n);
+  }
+  if ('watermarkStyle' in b) {
+    if (!['fixed', 'scroll'].includes(b.watermarkStyle)) return { error: 'Unknown watermark style.' };
+    out.watermarkStyle = b.watermarkStyle;
+  }
   if ('mealOptions' in b) {
     const arr = Array.isArray(b.mealOptions) ? b.mealOptions : String(b.mealOptions || '').split('\n');
     out.mealOptions = [...new Set(arr.map((x) => U.clampStr(x, 80)).filter(Boolean))].slice(0, 12);
@@ -651,6 +711,99 @@ app.delete('/api/admin/hero', wrap(async (req, res) => {
   const c = await db.getContent();
   if (c.heroPhotoId) await db.q(`DELETE FROM photos WHERE id=$1 AND kind='hero'`, [c.heroPhotoId]);
   await db.setSetting('content', { ...c, heroPhotoId: null });
+  res.json({ ok: true });
+}));
+
+// Background watermark photo (admin-only via /api/admin middleware; same type sniff + size cap as all photos).
+app.post('/api/admin/watermark', photoFields, wrap(async (req, res) => {
+  const out = await savePhoto(req, 'watermark', true);
+  if (out.error) return bad(res, out.error);
+  const c = await db.getContent();
+  const old = c.watermarkPhotoId;
+  const next = { ...c, watermarkPhotoId: out.photo.id };
+  await db.setSetting('content', next);
+  if (old) await db.q(`DELETE FROM photos WHERE id=$1 AND kind='watermark'`, [old]);
+  res.json({ ok: true, watermarkUrl: publicContent(next).watermarkUrl });
+}));
+
+app.delete('/api/admin/watermark', wrap(async (req, res) => {
+  const c = await db.getContent();
+  if (c.watermarkPhotoId) await db.q(`DELETE FROM photos WHERE id=$1 AND kind='watermark'`, [c.watermarkPhotoId]);
+  await db.setSetting('content', { ...c, watermarkPhotoId: null });
+  res.json({ ok: true });
+}));
+
+// Wedding party
+const PARTY_SIDES = ['bride', 'groom', 'both'];
+async function partyList() {
+  const r = await db.q(`SELECT id, name, role, bio, side, photo_id FROM wedding_party ORDER BY sort, id`);
+  return r.rows.map((m) => ({
+    id: m.id, name: m.name, role: m.role, bio: m.bio, side: m.side,
+    photoUrl: m.photo_id ? `/photo/${m.photo_id}/full?v=${m.photo_id}` : null,
+  }));
+}
+function cleanMember(b) {
+  const x = b || {};
+  const name = U.clampStr(x.name, 80);
+  if (!name) return { error: 'Please enter a name.' };
+  const side = PARTY_SIDES.includes(x.side) ? x.side : 'both';
+  return { data: { name, role: U.clampStr(x.role, 60), bio: U.clampStr(x.bio, 600), side } };
+}
+app.get('/api/admin/party', wrap(async (req, res) => {
+  res.json({ party: await partyList() });
+}));
+app.post('/api/admin/party', wrap(async (req, res) => {
+  const v = cleanMember(req.body);
+  if (v.error) return bad(res, v.error);
+  const n = await db.q(`SELECT count(*)::int AS n FROM wedding_party`);
+  if (n.rows[0].n >= 40) return bad(res, 'That\'s the most the page can show (40).');
+  const d = v.data;
+  const r = await db.q(`INSERT INTO wedding_party(name, role, bio, side, sort)
+    VALUES ($1,$2,$3,$4, COALESCE((SELECT max(sort) + 1 FROM wedding_party), 0)) RETURNING id`, [d.name, d.role, d.bio, d.side]);
+  res.json({ ok: true, id: r.rows[0].id });
+}));
+app.put('/api/admin/party/:id', wrap(async (req, res) => {
+  const v = cleanMember(req.body);
+  if (v.error) return bad(res, v.error);
+  const d = v.data;
+  const r = await db.q(`UPDATE wedding_party SET name=$1, role=$2, bio=$3, side=$4 WHERE id=$5 RETURNING id`,
+    [d.name, d.role, d.bio, d.side, parseInt(req.params.id, 10)]);
+  if (!r.rows.length) return bad(res, 'Member not found.', 404);
+  res.json({ ok: true });
+}));
+app.delete('/api/admin/party/:id', wrap(async (req, res) => {
+  const r = await db.q(`DELETE FROM wedding_party WHERE id=$1 RETURNING photo_id`, [parseInt(req.params.id, 10)]);
+  if (r.rows[0] && r.rows[0].photo_id) await db.q(`DELETE FROM photos WHERE id=$1 AND kind='party'`, [r.rows[0].photo_id]);
+  res.json({ ok: true });
+}));
+app.post('/api/admin/party/:id/move', wrap(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const dir = req.body && req.body.dir === 'up' ? 'up' : 'down';
+  const list = (await db.q(`SELECT id FROM wedding_party ORDER BY sort, id`)).rows.map((x) => x.id);
+  const i = list.indexOf(id);
+  if (i < 0) return bad(res, 'Member not found.', 404);
+  const j = dir === 'up' ? i - 1 : i + 1;
+  if (j >= 0 && j < list.length) {
+    [list[i], list[j]] = [list[j], list[i]];
+    await db.q(`UPDATE wedding_party w SET sort = x.ord FROM unnest($1::int[]) WITH ORDINALITY AS x(id, ord) WHERE w.id = x.id`, [list]);
+  }
+  res.json({ ok: true });
+}));
+app.post('/api/admin/party/:id/photo', photoFields, wrap(async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const m = await db.q(`SELECT photo_id FROM wedding_party WHERE id=$1`, [id]);
+  if (!m.rows.length) return bad(res, 'Member not found.', 404);
+  const out = await savePhoto(req, 'party', true);
+  if (out.error) return bad(res, out.error);
+  await db.q(`UPDATE wedding_party SET photo_id=$1 WHERE id=$2`, [out.photo.id, id]);
+  const old = m.rows[0].photo_id;
+  if (old) await db.q(`DELETE FROM photos WHERE id=$1 AND kind='party'`, [old]);
+  res.json({ ok: true, photoUrl: `/photo/${out.photo.id}/full?v=${out.photo.id}` });
+}));
+app.delete('/api/admin/party/:id/photo', wrap(async (req, res) => {
+  const r = await db.q(`UPDATE wedding_party w SET photo_id=NULL FROM (SELECT id, photo_id FROM wedding_party WHERE id=$1) o
+    WHERE w.id=o.id RETURNING o.photo_id`, [parseInt(req.params.id, 10)]);
+  if (r.rows[0] && r.rows[0].photo_id) await db.q(`DELETE FROM photos WHERE id=$1 AND kind='party'`, [r.rows[0].photo_id]);
   res.json({ ok: true });
 }));
 
@@ -763,6 +916,16 @@ app.post('/api/admin/photos', photoFields, wrap(async (req, res) => {
   res.json({ ok: true, id: out.photo.id });
 }));
 
+// One-time import of the couple's old site (IMPORT_FILE env, e.g. data/knot-import-arlene.json).
+const IMPORT_FILE = String(process.env.IMPORT_FILE || '').trim();
+const importCtx = { rootDir: __dirname, clean: (b) => cleanContent(b) };
+app.post('/api/admin/import/run', wrap(async (req, res) => {
+  if (!IMPORT_FILE) return bad(res, 'IMPORT_FILE isn\'t set.', 404);
+  if (importer.isRunning()) return bad(res, 'An import is already running.', 409);
+  importer.runImport(IMPORT_FILE, importCtx).catch((e) => console.error('[import]', e));
+  res.json({ ok: true });
+}));
+
 app.get('/api/admin/settings', wrap(async (req, res) => {
   const set = (k) => !!(process.env[k] && String(process.env[k]).trim());
   res.json({
@@ -773,11 +936,14 @@ app.get('/api/admin/settings', wrap(async (req, res) => {
       { name: 'TWILIO_AUTH_TOKEN', set: set('TWILIO_AUTH_TOKEN'), note: 'Optional — for automatic texts' },
       { name: 'TWILIO_FROM_NUMBER', set: set('TWILIO_FROM_NUMBER'), note: 'Optional — Twilio number like +19565551234' },
       { name: 'PUBLIC_URL', set: set('PUBLIC_URL'), note: set('PUBLIC_URL') ? process.env.PUBLIC_URL : 'Optional — link used in texts' },
+      { name: 'IMPORT_FILE', set: set('IMPORT_FILE'), note: set('IMPORT_FILE') ? `Imports ${IMPORT_FILE} once on start` : 'Optional — one-time import of old wedding-site data' },
     ],
     texting: sms.twilioConfigured(),
     pinIsDefault: PIN_IS_DEFAULT,
     siteUrl: baseUrl(req),
     webhookUrl: `${baseUrl(req)}/sms/inbound`,
+    importFile: IMPORT_FILE || null,
+    importStatus: IMPORT_FILE ? await importer.getStatus(IMPORT_FILE) : null,
   });
 }));
 
@@ -803,6 +969,8 @@ db.init()
   .then(() => {
     app.listen(PORT, () => {
       console.log(`Wedding site listening on :${PORT}${PIN_IS_DEFAULT ? ' (WARNING: ADMIN_PIN not set, using default)' : ''}`);
+      // Runs in the background after we're listening, so /healthz answers right away.
+      if (IMPORT_FILE) setTimeout(() => importer.maybeAutoRun(IMPORT_FILE, importCtx), 1000);
     });
   })
   .catch((e) => {

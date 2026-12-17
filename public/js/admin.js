@@ -5,7 +5,7 @@
 
   const TABS = [
     ['dash', 'Dashboard'], ['guests', 'Guests'], ['updates', 'Updates & Texts'], ['content', 'Site Content'],
-    ['registry', 'Registry'], ['photos', 'Photos'], ['settings', 'Settings'],
+    ['party', 'Wedding Party'], ['registry', 'Registry'], ['photos', 'Photos'], ['settings', 'Settings'],
   ];
   const TZS = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles',
     'America/Anchorage', 'Pacific/Honolulu', 'America/Puerto_Rico', 'America/Mexico_City', 'America/Monterrey'];
@@ -66,6 +66,28 @@
     return close;
   }
 
+  const PRESETS = [
+    ['Sage & Gold', { primary: '#5E6B4E', accent: '#B8975A', background: '#FBF8F3', text: '#2F2F2C' }],
+    ['Dusty Blue & Silver', { primary: '#56708A', accent: '#9AA3AD', background: '#F6F8FA', text: '#2C333A' }],
+    ['Burgundy & Blush', { primary: '#7A2E3B', accent: '#D9A5A0', background: '#FCF6F4', text: '#2F2628' }],
+    ['Navy & Gold', { primary: '#1F3057', accent: '#C29B48', background: '#FAF8F3', text: '#1E2330' }],
+    ['Terracotta & Cream', { primary: '#A2543A', accent: '#D6A77A', background: '#FBF5EC', text: '#3A2A22' }],
+    ['Emerald & Champagne', { primary: '#1F5E4A', accent: '#CDB37E', background: '#FAF7EF', text: '#22302B' }],
+    ['Black & White', { primary: '#1C1C1C', accent: '#8C8C8C', background: '#FFFFFF', text: '#1C1C1C' }],
+    ['Lavender & Sage', { primary: '#6E5A8A', accent: '#9AAA8A', background: '#F9F7FB', text: '#2E2A35' }],
+  ];
+  function relLum(h) {
+    const v = [1, 3, 5].map((i) => { const x = parseInt(h.slice(i, i + 2), 16) / 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  }
+  function contrastRatio(a, b) { const x = relLum(a), y = relLum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  // Tint the admin header with the wedding's primary color (values come from the server's validated theme).
+  function tintHeader(t) {
+    const top = document.querySelector('.a-top');
+    if (!top || !t) return;
+    ['--sage', '--on-primary', '--footer-accent'].forEach((k) => top.style.setProperty(k, t[k]));
+  }
+
   function setDirty(on, saveFn) {
     S.dirty = on;
     if (saveFn) S.saveFn = saveFn;
@@ -112,6 +134,7 @@
     $('app').classList.remove('hidden');
     const tabs = clear($('tabs'));
     TABS.forEach(([id, name]) => tabs.append(el('button', { type: 'button', role: 'tab', id: 'tab-' + id, 'aria-selected': 'false', onclick: () => go(id) }, name)));
+    aapi('/api/admin/content').then((d) => tintHeader(d.content.theme)).catch(() => {});
     if (S.booted) { go(S.tab, true); return; }
     S.booted = true;
     $('savebar-btn').addEventListener('click', () => S.saveFn && S.saveFn());
@@ -131,7 +154,7 @@
     const v = clear(view());
     v.append(loading());
     window.scrollTo(0, 0);
-    ({ dash: renderDash, guests: renderGuests, updates: renderUpdates, content: renderContent, registry: renderRegistry, photos: renderPhotos, settings: renderSettings })[tab]()
+    ({ dash: renderDash, guests: renderGuests, updates: renderUpdates, content: renderContent, party: renderParty, registry: renderRegistry, photos: renderPhotos, settings: renderSettings })[tab]()
       .catch((e) => { clear(view()).append(errBox(e.message)); });
   }
 
@@ -509,7 +532,8 @@
       el('div', { class: 'grid2' }, field('Bride\'s name', inp('brideName', 'text', { maxlength: 60 })), field('Partner\'s name', inp('partnerName', 'text', { maxlength: 60 }))),
       field('Site title', inp('siteTitle', 'text', { maxlength: 120 }), 'Shown in the browser tab and in link previews when the site is shared.'),
       field('Tagline above names', inp('tagline', 'text', { maxlength: 160 })),
-      field('Hashtag', inp('hashtag', 'text', { maxlength: 60, placeholder: '#OurBigDay' }))));
+      field('Hashtag', inp('hashtag', 'text', { maxlength: 60, placeholder: '#OurBigDay' })),
+      field('Contact email', inp('contactEmail', 'email', { maxlength: 160, placeholder: 'you@example.com', autocomplete: 'email' }), 'Shown on the SMS Terms and Privacy pages and in the HELP text reply. Needed for text-message (carrier) approval.')));
 
     v.append(panel('Date & place', null,
       el('div', { class: 'grid2' }, field('Wedding date', inp('weddingDate', 'date')), field('Start time (for the countdown)', inp('weddingTime', 'time'))),
@@ -603,17 +627,149 @@
     v.append(panel('Hero photo', 'The big photo at the top of the site. Landscape photos look best. Saves right away.', prev, file,
       el('div', { class: 'acts', style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' }, el('label', { for: 'hero-file', class: 'btn btn-sm', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } }, c.heroUrl ? 'Replace photo' : 'Upload photo'), rm), status));
 
+
+    // ---------- wedding colors (saved with "Save changes") ----------
+    const DEF = c.colorsDefault;
+    const col = { ...c.colors };
+    const COLOR_FIELDS = [
+      ['primary', 'Primary', 'Buttons, headings, footer'],
+      ['accent', 'Accent', 'Lines, ornaments, small labels'],
+      ['background', 'Background', 'Page background'],
+      ['text', 'Text', 'Body text'],
+    ];
+    const pickers = {};
+    const swatch = el('div', { class: 'cprev', 'aria-hidden': 'true' });
+    const warn = el('div', { class: 'small cwarn hidden', role: 'status' });
+    function drawSwatch() {
+      const onP = contrastRatio('#FFFFFF', col.primary) >= 4.5 ? '#FFFFFF' : '#1E1E1C';
+      swatch.style.background = col.background;
+      swatch.style.color = col.text;
+      const lab = el('div', { class: 'cp-label' }, 'We are getting married');
+      lab.style.color = col.accent;
+      const h = el('div', { class: 'cp-h' }, c.couple || 'The couple');
+      h.style.color = col.primary;
+      const rule = el('div', { class: 'cp-rule' });
+      rule.style.background = col.accent;
+      const b = el('span', { class: 'cp-btn' }, 'RSVP');
+      b.style.background = col.primary; b.style.color = onP;
+      const foot = el('div', { class: 'cp-foot' }, 'Thank you');
+      foot.style.background = col.primary; foot.style.color = onP;
+      clear(swatch).append(lab, h, rule, el('div', { class: 'cp-p' }, 'Join us as we celebrate our wedding day.'), b, foot);
+      const tr = contrastRatio(col.text, col.background);
+      warn.textContent = tr < 4.5 ? `Text vs background contrast is low (${tr.toFixed(1)}:1). The site darkens text automatically, but a darker text color reads best.` : '';
+      warn.classList.toggle('hidden', tr >= 4.5);
+    }
+    function setColors(next) {
+      Object.assign(col, next);
+      COLOR_FIELDS.forEach(([k]) => { pickers[k].pick.value = col[k].toLowerCase(); pickers[k].hex.value = col[k]; pickers[k].hex.classList.remove('bad'); });
+      drawSwatch();
+      if (typeof drawW === 'function') drawW();
+      mark();
+    }
+    const rows = el('div', { class: 'crows' });
+    COLOR_FIELDS.forEach(([k, name, hint]) => {
+      const pick = el('input', { type: 'color', value: col[k].toLowerCase(), 'aria-label': `${name} color picker` });
+      const hex = el('input', { type: 'text', value: col[k], maxlength: 7, spellcheck: 'false', autocapitalize: 'characters', 'aria-label': `${name} hex value`, class: 'hexin' });
+      pick.addEventListener('input', () => { col[k] = pick.value.toUpperCase(); hex.value = col[k]; hex.classList.remove('bad'); drawSwatch(); drawW(); mark(); });
+      hex.addEventListener('input', () => {
+        let x = hex.value.trim();
+        if (x && x[0] !== '#') x = '#' + x;
+        const ok = /^#[0-9a-fA-F]{6}$/.test(x);
+        hex.classList.toggle('bad', !ok);
+        if (ok) { col[k] = x.toUpperCase(); pick.value = x.toLowerCase(); drawSwatch(); drawW(); mark(); }
+      });
+      pickers[k] = { pick, hex };
+      rows.append(el('div', { class: 'crow' }, pick, el('div', { class: 'cmeta' }, el('b', null, name), el('span', null, hint)), hex));
+    });
+    const presets = el('div', { class: 'presets' });
+    PRESETS.forEach(([name, p]) => {
+      const dots = el('span', { class: 'dots', 'aria-hidden': 'true' });
+      ['primary', 'accent', 'background'].forEach((k) => { const i = el('i'); i.style.background = p[k]; dots.append(i); });
+      presets.append(el('button', { type: 'button', class: 'preset', onclick: () => setColors(p) }, dots, el('span', null, name)));
+    });
+    drawSwatch();
+    v.append(panel('Wedding colors', 'Match the site to the wedding colors. Tap a palette or pick your own, then Save changes.',
+      el('div', { class: 'flabel' }, 'Quick palettes'), presets, rows, swatch, warn,
+      btn('Reset to default', () => setColors(DEF), 'btn-link')));
+
+    // ---------- background watermark photo (saves right away) ----------
+    const wm = { url: c.watermarkUrl, opacity: c.watermarkOpacity, style: c.watermarkStyle };
+    const wprev = el('div', { class: 'wm-prev' });
+    const wlayer = el('div', { class: 'wm-layer' });
+    wprev.append(wlayer, el('div', { class: 'wm-sample' }, el('b', null, c.couple || 'The couple'), el('span', null, 'Your page text sits on top of the photo like this.')));
+    function drawW() {
+      wprev.style.background = col.background;
+      wprev.style.color = col.text;
+      wlayer.style.backgroundImage = wm.url ? `url("${wm.url.replace(/"/g, '')}")` : '';
+      wlayer.style.opacity = String(wm.opacity);
+      wprev.classList.toggle('empty', !wm.url);
+    }
+    const wfile = el('input', { type: 'file', accept: 'image/*', class: 'sr-only', id: 'wm-file' });
+    const wstatus = el('div', { class: 'small muted', role: 'status' });
+    const wpct = el('output', { class: 'wm-pct' }, Math.round(wm.opacity * 100) + '%');
+    const slider = el('input', { type: 'range', min: 3, max: 30, step: 1, value: Math.round(wm.opacity * 100), 'aria-label': 'Watermark strength', class: 'range' });
+    let wTimer = null;
+    const saveWm = (fields) => {
+      clearTimeout(wTimer);
+      wTimer = setTimeout(async () => {
+        try { await aapi('/api/admin/content', { method: 'PUT', json: fields }); wstatus.textContent = 'Saved.'; } catch (e) { wstatus.textContent = e.message; }
+      }, 350);
+    };
+    slider.addEventListener('input', () => { wm.opacity = Number(slider.value) / 100; wpct.textContent = slider.value + '%'; drawW(); saveWm({ watermarkOpacity: wm.opacity }); });
+    const styleSel = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Watermark style' });
+    const styleBtns = [['fixed', 'Fixed behind page'], ['scroll', 'Scroll with page']].map(([val, label]) => el('button', {
+      type: 'button', role: 'radio', 'aria-checked': String(wm.style === val), 'data-val': val,
+      onclick: (e) => {
+        wm.style = val;
+        styleBtns.forEach((x) => x.setAttribute('aria-checked', String(x === e.currentTarget)));
+        saveWm({ watermarkStyle: val });
+      },
+    }, label));
+    styleSel.append(...styleBtns);
+    const wctl = el('div', { class: 'wm-ctl' },
+      el('div', { class: 'field' }, el('div', { class: 'flabel' }, 'Strength ', wpct), slider, el('div', { class: 'hint' }, '3% is a whisper, 30% is bold. 10% is a good start.')),
+      el('div', { class: 'field' }, el('div', { class: 'flabel' }, 'Style'), styleSel, el('div', { class: 'hint' }, 'Fixed stays put while the page scrolls over it. Scroll moves with the page.')));
+    const wlbl = el('label', { for: 'wm-file', class: 'btn btn-sm', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); wfile.click(); } } }, wm.url ? 'Replace photo' : 'Upload photo');
+    const wrm = btn('Remove photo', async () => {
+      if (!confirm('Remove the background watermark photo?')) return;
+      try {
+        await aapi('/api/admin/watermark', { method: 'DELETE' });
+        wm.url = null; drawW(); wrm.classList.add('hidden'); wctl.classList.add('hidden'); wlbl.textContent = 'Upload photo';
+        toast('Watermark removed');
+      } catch (e) { toast(e.message); }
+    }, 'btn-link danger');
+    wfile.addEventListener('change', async () => {
+      const fl = wfile.files[0];
+      if (!fl) return;
+      wstatus.textContent = 'Preparing photo…';
+      try {
+        const r = await Uploader.resize(fl, { max: 2000, thumb: 500, quality: 0.85 });
+        wstatus.textContent = 'Uploading…';
+        const out = await Uploader.send('/api/admin/watermark', r, {}, (p) => { wstatus.textContent = `Uploading… ${Math.round(p * 100)}%`; });
+        wm.url = out.watermarkUrl;
+        drawW();
+        wstatus.textContent = 'Watermark photo updated.';
+        wrm.classList.remove('hidden'); wctl.classList.remove('hidden'); wlbl.textContent = 'Replace photo';
+      } catch (e) { wstatus.textContent = e.message; }
+      wfile.value = '';
+    });
+    if (!wm.url) { wrm.classList.add('hidden'); wctl.classList.add('hidden'); }
+    drawW();
+    v.append(panel('Background watermark photo', 'A faint photo behind every page (home, RSVP, photos). Saves right away.', wprev, wfile,
+      el('div', { class: 'wm-acts' }, wlbl, wrm), wctl, wstatus));
+
     v.append(el('div', { style: 'margin-top:10px' }, btn('Save changes', () => save(), 'btn btn-block')));
 
     async function save() {
       const payload = {};
       ['siteTitle', 'brideName', 'partnerName', 'tagline', 'hashtag', 'weddingDate', 'weddingTime', 'timezone', 'city',
         'ceremonyVenue', 'ceremonyAddress', 'ceremonyTime', 'receptionVenue', 'receptionAddress', 'receptionTime',
-        'story', 'dressCode', 'travel', 'rsvpDeadline', 'maxParty'].forEach((k) => { payload[k] = f[k].value; });
+        'story', 'dressCode', 'travel', 'rsvpDeadline', 'maxParty', 'contactEmail'].forEach((k) => { payload[k] = f[k].value; });
       payload.mealOptions = meals.value;
       payload.rsvpForceOpen = force.checked;
       payload.schedule = sched;
       payload.faq = faq;
+      payload.colors = { ...col };
       const sb = $('savebar-btn');
       busy(sb, true, 'Saving…');
       try {
@@ -621,6 +777,7 @@
         S.content = out.content;
         setDirty(false);
         $('a-couple').textContent = out.content.couple;
+        tintHeader(out.content.theme);
         toast('Saved — the site is updated');
       } catch (e) { toast(e.message); } finally { busy(sb, false); }
     }
@@ -632,6 +789,111 @@
       el('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Move up', disabled: i === 0, onclick: () => mv(-1) }, '↑'),
       el('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Move down', disabled: i === arr.length - 1, onclick: () => mv(1) }, '↓'),
       el('button', { type: 'button', class: 'icon-btn danger', 'aria-label': 'Remove', onclick: () => { arr.splice(i, 1); redraw(); mark(); } }, '✕'));
+  }
+
+  // ---------- wedding party ----------
+  const ROLE_CHIPS = ['Maid of Honor', 'Best Man', 'Bridesmaid', 'Groomsman', 'Flower Girl', 'Ring Bearer', 'Officiant', 'Parent of the Bride', 'Parent of the Groom'];
+  const SIDES = [['bride', 'Bride\u2019s side'], ['groom', 'Groom\u2019s side'], ['both', 'Both']];
+  function initialsOf(name) {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    return ((parts[0] || '?')[0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+  }
+  function partyAvatar(m) {
+    return m.photoUrl ? el('span', { class: 'pa' }, el('img', { src: m.photoUrl, alt: '', loading: 'lazy' })) : el('span', { class: 'pa ini', 'aria-hidden': 'true' }, initialsOf(m.name));
+  }
+  async function renderParty() {
+    const [{ party }, { content: c }] = await Promise.all([aapi('/api/admin/party'), aapi('/api/admin/content')]);
+    const v = clear(view());
+    v.append(head('Wedding Party', btn('+ Add member', () => editMember(null), 'btn btn-sm'),
+      el('a', { class: 'btn btn-ghost btn-sm', href: '/#party', target: '_blank', rel: 'noopener' }, 'View on site ↗')));
+    v.append(panel(null, null, toggle('Group by side', 'Show the bride\u2019s and groom\u2019s sides under their own headings. Off = one combined grid.', c.partyGroupBySide, async (on, cb) => {
+      try { await aapi('/api/admin/content', { method: 'PUT', json: { partyGroupBySide: on } }); toast('Saved'); } catch (e) { cb.checked = !on; toast(e.message); }
+    })));
+    if (!party.length) {
+      v.append(el('div', { class: 'empty-state' }, 'No one added yet — the Wedding Party section stays hidden until you add someone.'));
+      return;
+    }
+    const list = el('div', { class: 'plist' });
+    party.forEach((m, i) => {
+      const side = SIDES.find((x) => x[0] === m.side);
+      const move = async (dir) => { try { await aapi(`/api/admin/party/${m.id}/move`, { method: 'POST', json: { dir } }); renderParty(); } catch (e) { toast(e.message); } };
+      list.append(el('div', { class: 'pmcard' },
+        partyAvatar(m),
+        el('div', { class: 'pminfo' }, el('div', { class: 'nm' }, m.name), el('div', { class: 'small muted' }, m.role || 'No role yet'),
+          el('div', { class: 'pills' }, pill(side ? side[1] : 'Both', m.side === 'both' ? 'no' : 'yes'), m.bio ? pill('Has bio', 'gold') : null, m.photoUrl ? null : pill('No photo', 'no'))),
+        el('div', { class: 'pmacts' },
+          el('button', { type: 'button', class: 'icon-btn', 'aria-label': `Move ${m.name} up`, disabled: i === 0, onclick: () => move('up') }, '↑'),
+          el('button', { type: 'button', class: 'icon-btn', 'aria-label': `Move ${m.name} down`, disabled: i === party.length - 1, onclick: () => move('down') }, '↓'),
+          btn('Edit', () => editMember(m), 'btn-link'),
+          btn('Delete', async () => {
+            if (!confirm(`Remove ${m.name} from the wedding party?`)) return;
+            try { await aapi(`/api/admin/party/${m.id}`, { method: 'DELETE' }); toast('Removed'); renderParty(); } catch (e) { toast(e.message); }
+          }, 'btn-link danger'))));
+    });
+    v.append(list);
+  }
+  function editMember(m) {
+    const isNew = !m;
+    const d = m ? { ...m } : { name: '', role: '', bio: '', side: 'bride', photoUrl: null };
+    const name = input('text', d.name, { maxlength: 80, autocomplete: 'off' });
+    const role = input('text', d.role, { maxlength: 60, placeholder: 'e.g. Bridesmaid' });
+    const chips = el('div', { class: 'chips' });
+    ROLE_CHIPS.forEach((r) => chips.append(el('button', { type: 'button', class: 'chip', onclick: () => { role.value = r; } }, r)));
+    const bio = input('textarea', d.bio, { rows: 3, maxlength: 600, placeholder: 'Optional — a line or two about them' });
+    let side = d.side;
+    const seg = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Side' });
+    const segBtns = SIDES.map(([val, label]) => el('button', { type: 'button', role: 'radio', 'aria-checked': String(side === val), onclick: (e) => {
+      side = val; segBtns.forEach((x) => x.setAttribute('aria-checked', String(x === e.currentTarget)));
+    } }, label));
+    seg.append(...segBtns);
+    let pending = null; // resized square photo waiting to upload
+    let removePhoto = false;
+    const prev = el('div', { class: 'pa big' });
+    const drawPrev = () => {
+      clear(prev);
+      const url = pending ? pending.preview : (!removePhoto && d.photoUrl);
+      prev.classList.toggle('ini', !url);
+      if (url) prev.append(el('img', { src: url, alt: '' })); else prev.append(initialsOf(name.value || '?'));
+    };
+    name.addEventListener('input', drawPrev);
+    const pf = el('input', { type: 'file', accept: 'image/*', class: 'sr-only', id: 'pm-file' });
+    const pstat = el('div', { class: 'small muted', role: 'status' });
+    pf.addEventListener('change', async () => {
+      const fl = pf.files[0];
+      if (!fl) return;
+      pstat.textContent = 'Preparing photo…';
+      try { pending = await Uploader.resize(fl, { max: 600, thumb: 300, quality: 0.85, square: true }); removePhoto = false; pstat.textContent = 'Photo ready — it uploads when you save.'; } catch (e) { pstat.textContent = e.message; }
+      pf.value = '';
+      drawPrev();
+    });
+    const rmp = btn('Remove photo', () => { pending = null; removePhoto = true; drawPrev(); pstat.textContent = 'Photo will be removed when you save.'; }, 'btn-link danger');
+    drawPrev();
+    const body = el('div', null,
+      el('div', { class: 'pm-photo-row' }, prev, el('div', { class: 'pm-photo-acts' },
+        el('label', { for: 'pm-file', class: 'btn btn-sm', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pf.click(); } } }, 'Choose photo'),
+        d.photoUrl ? rmp : null, pstat)), pf,
+      field('Name', name),
+      field('Role', role), chips,
+      el('div', { class: 'field' }, el('div', { class: 'flabel' }, 'Side'), seg),
+      field('Short bio', bio));
+    modal(isNew ? 'Add to the wedding party' : 'Edit member', body, (close) => [
+      btn('Cancel', close, 'btn btn-ghost btn-sm'),
+      btn(isNew ? 'Add' : 'Save', async (e) => {
+        const b = e.currentTarget;
+        busy(b, true, 'Saving…');
+        try {
+          const json = { name: name.value, role: role.value, bio: bio.value, side };
+          let id = d.id;
+          if (isNew) id = (await aapi('/api/admin/party', { method: 'POST', json })).id;
+          else await aapi(`/api/admin/party/${id}`, { method: 'PUT', json });
+          if (pending) await Uploader.send(`/api/admin/party/${id}/photo`, pending, {});
+          else if (removePhoto && d.photoUrl) await aapi(`/api/admin/party/${id}/photo`, { method: 'DELETE' });
+          close();
+          toast(isNew ? 'Added' : 'Saved');
+          renderParty();
+        } catch (ex) { toast(ex.message); busy(b, false); }
+      }),
+    ]);
   }
 
   // ---------- registry ----------
@@ -748,6 +1010,24 @@
         el('li', null, el('span', { class: 'code' }, 'TWILIO_FROM_NUMBER'), ' — your Twilio number, like +19565551234'),
         el('li', null, 'Optional: ', el('span', { class: 'code' }, 'PUBLIC_URL'), ' — the site link put in texts, e.g. https://your-site.onrender.com')),
       el('p', { class: 'small', style: 'margin-top:12px' }, 'Then, in Twilio, set the number\'s "A message comes in" webhook to this URL (so STOP replies are recorded):'), hook));
+
+    if (s.importFile) {
+      const im = s.importStatus || {};
+      const log = el('div', { class: 'implog' });
+      (im.log || []).slice(-40).forEach((line) => log.append(el('div', null, line)));
+      const stateText = im.state === 'running' ? `Running… ${im.done || 0}/${im.total || 0}` : im.state === 'done'
+        ? `Finished ${im.finishedAt ? fmtShort(im.finishedAt) : ''} — ${im.ok || 0} added, ${im.skipped || 0} already there, ${im.failed || 0} failed` : 'Not run yet';
+      v.append(panel('Import from the couple\'s old site', null,
+        el('p', { class: 'small' }, 'Source file: ', el('span', { class: 'code' }, s.importFile)),
+        el('div', { class: 'pills', style: 'margin:0 0 12px' }, pill(stateText, (im.state === 'done' ? (im.failed ? 'gold' : 'yes') : 'no') + ' wrap')),
+        (im.log || []).length ? log : null,
+        el('div', { style: 'margin-top:12px' }, btn('Run import again', async (e) => {
+          const b = e.currentTarget;
+          if (!confirm('Run the import again? Anything already imported is skipped.')) return;
+          busy(b, true, 'Starting…');
+          try { await aapi('/api/admin/import/run', { method: 'POST', json: {} }); toast('Import started — check back in a minute'); setTimeout(() => { if (S.tab === 'settings') renderSettings(); }, 3000); } catch (ex) { toast(ex.message); busy(b, false); }
+        }, 'btn btn-ghost btn-sm'))));
+    }
 
     v.append(panel('Your site', null,
       el('div', { class: 'copyrow' }, el('span', { class: 'code' }, s.siteUrl), btn('Copy link', async () => toast((await W.copyText(s.siteUrl)) ? 'Copied' : 'Copy failed'), 'btn-link')),

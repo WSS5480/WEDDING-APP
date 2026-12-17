@@ -1,15 +1,15 @@
 /* Admin — builds on style.css variables and form styles. */
 body.admin { background: #F6F2EA; font-size: 16px; }
-.a-top { position: sticky; top: 0; z-index: 30; background: var(--sage); color: #fff; }
+.a-top { position: sticky; top: 0; z-index: 30; background: var(--sage); color: var(--on-primary); }
 .a-top-inner { max-width: 1100px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; min-height: 58px; }
 .a-title { font-family: var(--serif); font-size: 22px; line-height: 1.1; min-width: 0; }
-.a-title small { display: block; font: 400 10px/1.4 var(--sans); letter-spacing: .24em; text-transform: uppercase; color: var(--gold-soft); }
+.a-title small { display: block; font: 400 10px/1.4 var(--sans); letter-spacing: .24em; text-transform: uppercase; color: var(--footer-accent); }
 .a-title .nm { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.a-top a.view { color: #fff; border: 1px solid rgba(255,255,255,.5); border-radius: 999px; padding: 8px 14px; text-decoration: none; font-size: 12px; letter-spacing: .16em; text-transform: uppercase; white-space: nowrap; }
+.a-top a.view { color: var(--on-primary); border: 1px solid color-mix(in srgb, var(--on-primary) 50%, transparent); border-radius: 999px; padding: 8px 14px; text-decoration: none; font-size: 12px; letter-spacing: .16em; text-transform: uppercase; white-space: nowrap; }
 .a-top a.view:hover { background: rgba(255,255,255,.12); }
 
 .tabs { max-width: 1100px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 10px 12px; }
-@media (min-width: 820px) { .tabs { grid-template-columns: repeat(7, 1fr); padding: 14px 16px; } }
+@media (min-width: 820px) { .tabs { grid-template-columns: repeat(8, 1fr); padding: 14px 16px; } }
 .tabs button {
   border: 1px solid var(--line); background: #fff; border-radius: 10px; min-height: 46px; padding: 6px 4px; cursor: pointer;
   font: 400 12px/1.2 var(--sans); color: var(--ink); letter-spacing: .03em; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
@@ -176,3 +176,63 @@ ol.steps li { margin-bottom: 8px; }
 .login input { text-align: center; font-size: 24px; letter-spacing: .3em; }
 .empty-state { text-align: center; padding: 30px 10px; color: var(--muted); font-family: var(--serif); font-size: 20px; }
 .recip .btn, .recip .pill { flex: none; white-space: nowrap; }
+
+/* wedding colors */
+.presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 2px 0 16px; }
+@media (min-width: 620px) { .presets { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.preset { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; font: 400 13px/1.25 var(--sans); color: var(--ink); text-align: left; min-width: 0; }
+.preset:hover { border-color: var(--gold); }
+.preset .dots { display: flex; flex: none; }
+.preset .dots i { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.12); margin-left: -5px; }
+.preset .dots i:first-child { margin-left: 0; }
+.crows { display: grid; gap: 8px; margin-bottom: 14px; }
+@media (min-width: 820px) { .crows { grid-template-columns: 1fr 1fr; } }
+.crow { display: grid; grid-template-columns: 50px minmax(0, 1fr) 104px; gap: 10px; align-items: center; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; background: var(--ivory); }
+.crow input[type=color] { width: 50px; height: 44px; padding: 2px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; }
+.crow .cmeta { min-width: 0; line-height: 1.3; }
+.crow .cmeta b { display: block; font-weight: 400; }
+.crow .cmeta span { font-size: 13px; color: var(--muted); }
+.admin .crow input.hexin { min-height: 44px; padding: 8px 10px; font: 400 15px/1 ui-monospace, Menlo, Consolas, monospace; text-transform: uppercase; }
+.crow input.hexin.bad { border-color: var(--danger); }
+.cprev { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; text-align: center; padding: 18px 14px 0; margin-bottom: 10px; }
+.cprev .cp-label { font-size: 10px; letter-spacing: .26em; text-transform: uppercase; }
+.cprev .cp-h { font-family: var(--serif); font-size: 32px; line-height: 1.15; margin: 4px 0 8px; overflow-wrap: anywhere; }
+.cprev .cp-rule { width: 80px; height: 1px; margin: 0 auto 10px; }
+.cprev .cp-p { font-size: 14px; margin-bottom: 12px; }
+.cprev .cp-btn { display: inline-block; padding: 9px 22px; border-radius: 999px; font-size: 11px; letter-spacing: .22em; margin-bottom: 16px; }
+.cprev .cp-foot { margin: 0 -14px; padding: 10px; font-family: var(--serif); font-size: 18px; }
+.cwarn { color: #6D5023; background: #FBF0DA; border: 1px solid #EED9AE; border-radius: 10px; padding: 8px 12px; margin-bottom: 10px; }
+
+/* watermark */
+.wm-prev { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; border: 1px solid var(--line); overflow: hidden; margin-bottom: 10px; display: grid; place-items: center; text-align: center; }
+.wm-layer { position: absolute; inset: 0; background-size: cover; background-position: center; filter: saturate(.7) contrast(.92); }
+.wm-sample { position: relative; padding: 0 16px; }
+.wm-sample b { display: block; font-family: var(--serif); font-weight: 400; font-size: 28px; }
+.wm-sample span { font-size: 14px; }
+.wm-prev.empty .wm-sample span::after { content: " (No photo yet.)"; }
+.wm-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+.wm-pct { float: right; font-family: var(--serif); font-size: 18px; letter-spacing: 0; text-transform: none; color: var(--sage-dark); }
+.admin input.range { width: 100%; min-height: 0; padding: 0; border: 0; background: none; accent-color: var(--sage); height: 32px; -webkit-appearance: auto; appearance: auto; }
+.seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; }
+.seg button { min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; cursor: pointer; font: 400 14px/1.2 var(--sans); color: var(--ink); }
+.seg button[aria-checked="true"] { background: var(--sage); border-color: var(--sage); color: #fff; }
+
+/* wedding party admin */
+.plist { display: grid; gap: 10px; }
+@media (min-width: 820px) { .plist { grid-template-columns: 1fr 1fr; align-items: start; } }
+.pmcard { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+.pmcard .nm { font-family: var(--serif); font-size: 22px; line-height: 1.15; color: var(--sage-dark); overflow-wrap: anywhere; }
+.pmcard .pills { margin-top: 6px; }
+.pmacts { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.pa { width: 64px; height: 64px; border-radius: 50%; overflow: hidden; border: 1px solid var(--gold); display: grid; place-items: center; background: var(--sage-soft); flex: none; }
+.pa img { width: 100%; height: 100%; object-fit: cover; }
+.pa.ini { font-family: var(--serif); font-size: 24px; color: var(--sage-dark); }
+.pa.big { width: 96px; height: 96px; }
+.pa.big.ini { font-size: 34px; }
+.pm-photo-row { display: flex; gap: 14px; align-items: center; margin-bottom: 16px; }
+.pm-photo-acts { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -8px 0 16px; }
+.chip { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; min-height: 36px; font: 400 13px var(--sans); color: var(--sage-dark); cursor: pointer; }
+.chip:hover { border-color: var(--gold); }
+.implog { max-height: 220px; overflow: auto; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; background: var(--ivory); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; overflow-wrap: anywhere; }
+.pills .pill.wrap { white-space: normal; text-align: left; line-height: 1.4; padding: 5px 12px; border-radius: 12px; }

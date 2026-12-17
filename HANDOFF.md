@@ -14,14 +14,15 @@ Wedding website for **Arlene** (the bride). Owner/requester: **Steve**. Update t
 - Before shipping UI changes: check phone (390px) and desktop (1280px) — `scripts/screens.js` does this and flags horizontal overflow + console errors.
 
 ## What it is
-- Public: `/` (hero + countdown, story, updates feed, details/schedule/FAQ, RSVP CTA, registry, photo preview), `/rsvp`, `/photos`.
-- Admin: `/admin` — tabs Dashboard, Guests, Updates & Texts, Site Content, Registry, Photos, Settings.
+- Public: `/` (hero + countdown, story, wedding party, updates feed, details/schedule/FAQ, RSVP CTA, registry, photo preview), `/rsvp`, `/photos`, `/terms` (SMS terms), `/privacy`.
+- Admin: `/admin` — tabs Dashboard, Guests, Updates & Texts, Site Content (incl. Wedding colors + Background watermark photo + Contact email), Wedding Party, Registry, Photos, Settings (incl. import status).
 - Health: `GET /healthz` → `ok`.
 
 ## Stack / layout
 - Node ≥20 (Render uses 22), Express 4, `pg`, `multer` (memory). No frontend framework.
-- `server.js` — all routes. `lib/db.js` (pool, schema, seed), `lib/sms.js` (Twilio via fetch + batch sender), `lib/util.js`.
-- `views/*.html` — page shells; server injects `head.part`/`nav.part`/`footer.part` and title/OG tags (for link previews in texts).
+- `server.js` — all routes. `lib/db.js` (pool, schema, seed), `lib/sms.js` (Twilio via fetch + batch sender), `lib/util.js`, `lib/theme.js` (wedding colors → CSS vars), `lib/importer.js` (one-time import of old-site data, uses `sharp`).
+- `views/*.html` — page shells; server injects `head.part`/`nav.part`/`footer.part`, then fills `{{PLACEHOLDERS}}` in ONE pass (title/OG tags, couple, contact, theme `<style>`), so text the couple types is never re-scanned.
+- Colors: every public color is a CSS var (`--sage` = primary, `--gold` = accent, `--ivory` = background, `--ink` = text, plus derived `--sage-dark/-soft/-ink`, `--gold-soft/-dark/-ink`, `--paper`, `--field`, `--muted`, `--line`, `--on-primary`, `--on-accent`, `--footer-*`). Defaults live in style.css `:root`; `lib/theme.js` overrides them from the 4 saved colors (default palette → exactly the original values).
 - `public/js/common.js` — `W.el()` DOM builder (never innerHTML with user data), `W.api()`, formatters.
 - `public/js/upload.js` — client-side resize (canvas → JPEG 0.85, 2000px long edge; 500px thumb).
 - Fonts self-hosted in `public/fonts` (Cormorant Garamond + Jost, SIL OFL). CSP is `'self'` only.
@@ -31,10 +32,14 @@ Wedding website for **Arlene** (the bride). Owner/requester: **Steve**. Update t
 - `rsvps` — name, phone (E.164, unique when present), email, attending, party_size, guest_names, meal, dietary, song, message, sms_opt_in, edit_token (unique), source (`guest`/`admin`).
 - `sms_optouts(phone)` — STOP replies (START removes; re-opting in on the RSVP form removes).
 - `updates` — feed posts. `sms_batches` + `sms_log` — per-send results.
-- `photos` — `kind` `album`/`hero`, `full_data`/`thumb_data` BYTEA, uploader, caption, approved.
+- `photos` — `kind` `album`/`hero`/`watermark`/`party`, `full_data`/`thumb_data` BYTEA, uploader, caption, approved, `source_url` (set by the importer).
+- `wedding_party` — name, role, bio, side (`bride`/`groom`/`both`), sort, photo_id, `source_url`.
+- `content` also holds `watermarkPhotoId`, `watermarkOpacity` (0.03–0.30, default 0.10), `watermarkStyle` (`fixed`/`scroll`), `colors` ({primary, accent, background, text} strict #RRGGBB, or null = default), `partyGroupBySide`, `contactEmail`.
+- `settings` keys `import_status:<file>` (progress + log) and `import_done:<file>` (set when an import finishes; stops the auto-run on later boots).
 
 ## Env vars (Render → Environment)
-`DATABASE_URL`, `ADMIN_PIN`, `PUBLIC_URL`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, optional `PGSSL`.
+`DATABASE_URL`, `ADMIN_PIN`, `PUBLIC_URL`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, optional `PGSSL`, optional `IMPORT_FILE`.
+- `IMPORT_FILE` — path inside the repo of an old-site data file, e.g. `data/knot-import-arlene.json`. On boot (after the server is listening, so /healthz is never blocked) it imports once unless `import_done:<file>` is set. Admin → Settings shows status/log and a "Run import again" button (only when set). Safe to leave set after it's done.
 
 ## Deploy on Render
 1. Push this repo to GitHub.
@@ -47,6 +52,9 @@ Wedding website for **Arlene** (the bride). Owner/requester: **Steve**. Update t
 - Render MY APPS: web `arlene-wedding` (srv-dchirruq1p3s73cmq5vg, Ohio, free) https://arlene-wedding.onrender.com ; DB `arlene-wedding-db` (dpg-dchirot9fdbs73cr5eh0-a, free, EXPIRES 2027-01-16 — upgrade before).
 - Repo: https://github.com/WSS5480/WEDDING-APP (main auto-deploys).
 - 2026-12-16 — Steve deleted CATALOG-APP + catalog-db from MY APPS to free 2 slots (workspace hit 25-service Hobby limit).
+
+## Data source (Arlene)
+- `data/knot-import-arlene.json` — Arlene & Alec's own Knot site (https://www.theknot.com/us/arlene-smith-and-alec-garcia-2027-05-29), captured 2026-12-16: names, title, date, timezone, city, story, hashtag, hero photo (+1 extra photo, added to the album), registry link, 19 wedding-party members with photos, 37 album photos. Don't edit its values. Images are downloaded by the server on Render (this dev sandbox can't reach the image hosts).
 
 ## Decisions (date — decision — reason)
 - 2026-12-16 — Photos stored in Postgres BYTEA — Render free web services have no persistent disk.
@@ -66,7 +74,19 @@ Wedding website for **Arlene** (the bride). Owner/requester: **Steve**. Update t
 
 - 2026-12-16 — ADMIN_PIN set to 5480 (Steve's developer PIN) at his request, replacing the generated 8-digit PIN.
 
+- 2026-12-16 — Watermark is a real `position: fixed` element (not `background-attachment: fixed`) — iOS Safari ignores fixed backgrounds. Opacity capped 3–30%; when set, sections/cards go semi-transparent, text sitting directly on the photo gets a soft halo in the page color and small labels go a shade darker — so 30% over a dark photo stays readable. "Scroll with page" = absolute layer covering the page height (background-size cover, so very long pages zoom the photo a lot; Fixed is the default).
+- 2026-12-16 — Wedding colors: 4 picked colors, everything else derived server-side with contrast checks (headings/links ≥4.5:1, labels ≥2.6:1, button text flips to near-black when white is under 4.5:1). Only strict `#RRGGBB` accepted — the values go into an inline `<style>`. Default palette maps to the exact original values so the site looks unchanged. Admin keeps its own colors; only its header is tinted with Primary.
+- 2026-12-16 — Desktop nav now starts at 1080px (was 900px) — 7 links with "Wedding Party" wrapped below that; phones/tablets use the Menu.
+- 2026-12-16 — Wedding Party photos are center-cropped square in the browser (600px) before upload; side headings use the couple's names ("Arlene's side") when set, else Bride's/Groom's side.
+- 2026-12-16 — Imported Arlene & Alec's own Knot site content per Steve. Importer added `sharp` (prebuilt binaries, installs with `npm ci` on Render) to resize server-side: hero 2400px, album 2000px + 500px thumbs, party 600px square. Re-runs only fill site text that's still empty/default, never replace a hero they picked since, and skip party members/registry/photos already there (by name / url / `source_url`); a party member whose photo failed gets the photo retried.
+- 2026-12-16 — SMS compliance pages `/terms` + `/privacy` and HELP keyword reply added for Twilio A2P campaign approval. HELP is only answered if the number's inbound webhook points here — the shared Frontline number's webhook stays on Frontline (see the Twilio decision above), so with that number Twilio's own HELP/STOP handling is what guests get.
+
 ## Change log
+- 2026-12-16 — SMS Terms (`/terms`) + Privacy Policy (`/privacy`) pages in the site theme, linked from the footer and the RSVP text-consent box; admin "Contact email" field; inbound HELP/INFO → TwiML reply "{couple} wedding updates. Reply STOP to opt out. Msg & data rates may apply. Contact: {email}".
+- 2026-12-16 — One-time importer (`lib/importer.js`, env `IMPORT_FILE`): site text, hero, registry, wedding party (with photos), album; 20s timeout, 3 retries, sequential, browser User-Agent, `[import] n/m` logs; failures skipped; status + "Run import again" in Settings. Data: `data/knot-import-arlene.json`. Added `sharp` dependency.
+- 2026-12-16 — Wedding Party: admin tab (add/edit/delete, photo with square crop, role chips, side, bio, up/down reorder, group-by-side toggle); home section after Our Story with circular photos (initials fallback), 2/3/4 columns, tap → modal with bigger photo + bio; nav link shows only when there are members.
+- 2026-12-16 — Wedding colors: Site Content panel with Primary/Accent/Background/Text pickers + hex fields, 8 one-tap palettes, live preview, Reset to default; all public CSS colors now run off variables injected from saved settings; admin header tinted.
+- 2026-12-16 — Watermark background photo: Site Content panel (upload with client resize 2000px JPEG, preview, remove, strength 3–30% default 10%, Fixed / Scroll style; saves right away); faint full-page layer behind home, RSVP, photos (and terms/privacy). No watermark → site unchanged.
 - 2026-12-16 — Review fixes: malformed cookie no longer 500s; long guest names wrap on the text-from-phone screen; guest cards align top; RSVP by an existing phone only updates when the name matches (else 409); unsigned /sms/inbound refused when Twilio isn't set; photo upload limit 30 per 10 min per IP.
 - 2026-12-16 — Initial build: public site, RSVP, registry, photo album with lightbox + uploads, updates feed, text alerts (Twilio or manual fallback), STOP webhook, admin with drill-down dashboard, CSV export, render.yaml.
 
@@ -78,6 +98,12 @@ Wedding website for **Arlene** (the bride). Owner/requester: **Steve**. Update t
 3. Twilio reopened (2026-12-16): set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER in Render; the number needs A2P 10DLC (or toll-free) registration before carriers deliver texts; point its incoming webhook at {PUBLIC_URL}/sms/inbound.
 4. Upgrade Render Postgres from free before the wedding date.
 5. Nice-to-haves not built: "download all photos as zip", custom domain, email notifications on new RSVPs.
+6. To bring in Arlene & Alec's Knot data: in Render → arlene-wedding → Environment add `IMPORT_FILE` = `data/knot-import-arlene.json`, save (redeploys), then check /admin → Settings → "Import from the couple's old site" for the result. Review the Wedding Party + album afterwards.
+7. Fill /admin → Site Content → Contact email (shown on /terms, /privacy and in the HELP reply) before submitting the Twilio campaign; give carriers the /terms and /privacy URLs and the RSVP page as the opt-in proof.
+8. Pick wedding colors and (optionally) a watermark photo in /admin → Site Content.
 
-## Testing done (2026-12-16)
+## Testing done (2026-12-16, watermark / colors / party / import / SMS pages)
+Fresh local Postgres DBs. Playwright at 390×844 and 1280×800: watermark uploaded through the admin panel, home/RSVP/photos at 10% and 30% (full-page + viewport shots at several scroll points, high-contrast test photo), scroll mode, remove → body classes and layer gone; party added/edited/reordered through the admin modal with generated placeholder headshots, public grid + modal + grouped view; palettes Burgundy, Dusty Blue, Black & White, Navy and a deliberately too-light custom palette (auto dark button text/darker body text); legal pages. Server rejects bad opacity/style/colors/email (400). Importer tested against a local image server: retries on 500, 404/non-image skipped and logged, re-run idempotent, /healthz answers during import, run endpoint needs admin. HELP/STOP webhook with a valid Twilio signature; bad signature 403. No horizontal overflow; only console errors were the intentional 400s.
+
+## Testing done (2026-12-16, initial)
 curl: healthz, pages, RSVP create/update-by-phone/edit-token/validation, admin login wrong/right/lockout, content + registry save (URL validation), update post with/without Twilio (fallback + batch log), photo upload/serve/approval/size cap/non-image reject, hero upload, CSV export (auth required), STOP/START webhook incl. Twilio signature check. Playwright: all pages at 390×844 and 1280×800, RSVP submit, browser photo upload with resize, admin drill-downs — no overflow or console errors.

@@ -151,6 +151,56 @@
     });
   }
 
+  // ---------- wedding party ----------
+  function initialsOf(name) {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    return ((parts[0] || '?')[0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+  }
+  function avatar(m, cls) {
+    if (m.photoUrl) {
+      return el('span', { class: cls }, el('img', { src: m.photoUrl, alt: '', loading: 'lazy', decoding: 'async', width: 600, height: 600 }));
+    }
+    return el('span', { class: cls + ' initials', 'aria-hidden': 'true' }, initialsOf(m.name));
+  }
+  let partyDlg = null;
+  function openMember(m) {
+    if (!partyDlg) {
+      partyDlg = el('dialog', { class: 'pm', 'aria-labelledby': 'pm-name' });
+      partyDlg.addEventListener('click', (e) => { if (e.target === partyDlg) partyDlg.close(); });
+      document.body.append(partyDlg);
+    }
+    clear(partyDlg).append(el('div', { class: 'pm-in' },
+      el('button', { type: 'button', class: 'pm-x', 'aria-label': 'Close', onclick: () => partyDlg.close() }, '\u00d7'),
+      avatar(m, 'pm-photo'),
+      el('h3', { id: 'pm-name' }, m.name),
+      m.role ? el('div', { class: 'label' }, m.role) : null,
+      m.bio ? el('p', { class: 'pm-bio' }, m.bio) : null));
+    partyDlg.showModal();
+  }
+  function renderParty(list, c) {
+    const sec = $('party');
+    const box = clear($('party-groups'));
+    sec.classList.toggle('hidden', !list.length);
+    if (!list.length) return;
+    const grid = (members) => {
+      const g = el('ul', { class: 'party' });
+      members.forEach((m) => g.append(el('li', null, el('button', { type: 'button', class: 'pmem', onclick: () => openMember(m) },
+        avatar(m, 'pav'), el('span', { class: 'pn' }, m.name), m.role ? el('span', { class: 'pr' }, m.role) : null))));
+      return g;
+    };
+    const bride = list.filter((m) => m.side === 'bride');
+    const groom = list.filter((m) => m.side === 'groom');
+    if (c.partyGroupBySide && (bride.length || groom.length)) {
+      const both = list.filter((m) => m.side === 'both');
+      const nm = (n, fb) => (n ? `${n}\u2019s side` : fb);
+      [[nm(c.brideName, 'Bride\u2019s side'), bride], [nm(c.partnerName, 'Groom\u2019s side'), groom], ['Together', both]]
+        .filter(([, m]) => m.length)
+        .forEach(([t, m]) => box.append(el('div', { class: 'party-group' }, el('h3', { class: 'party-h' }, t), grid(m))));
+    } else {
+      box.append(grid(list));
+    }
+  }
+
   async function load() {
     document.querySelectorAll('[data-ornament]').forEach((n) => n.appendChild(icon('leaf')));
     try {
@@ -159,6 +209,7 @@
       W.fillChrome(c);
       renderHero(c);
       renderStory(c);
+      renderParty(data.party || [], c);
       renderUpdates(data.updates || []);
       renderDetails(c);
       renderRsvp(c);

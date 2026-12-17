@@ -178,6 +178,28 @@
       n.textContent = [fmtDay(c.weddingDate, { month: 'long', day: 'numeric', year: 'numeric' }), c.city].filter(Boolean).join(' · ');
     });
     document.querySelectorAll('[data-hashtag]').forEach((n) => { n.textContent = c.hashtag || ''; n.classList.toggle('hidden', !c.hashtag); });
+    document.querySelectorAll('[data-party-link]').forEach((n) => n.classList.toggle('hidden', !(c.partyCount > 0)));
+    applyWatermark(c);
+  }
+
+  // Faint full-page background photo. A real element (not background-attachment: fixed, which iOS Safari ignores).
+  function applyWatermark(c) {
+    const body = document.body;
+    let layer = document.getElementById('watermark');
+    if (!c.watermarkUrl) {
+      if (layer) layer.remove();
+      body.classList.remove('has-watermark', 'wm-scroll');
+      return;
+    }
+    if (!layer) {
+      layer = el('div', { id: 'watermark', class: 'watermark', 'aria-hidden': 'true' });
+      body.insertBefore(layer, body.firstChild);
+    }
+    const op = Math.min(0.3, Math.max(0.03, Number(c.watermarkOpacity) || 0.1));
+    layer.style.backgroundImage = `url("${String(c.watermarkUrl).replace(/["\\\n\r]/g, '')}")`;
+    body.style.setProperty('--wm-opacity', String(op));
+    body.classList.add('has-watermark');
+    body.classList.toggle('wm-scroll', c.watermarkStyle === 'scroll');
   }
 
   window.W = { el, clear, icon, api, fmtTime, fmtDateISO, fmtDay, fmtStamp, paragraphs, mapsUrl, prettyPhone, coupleNode, toast, copyText, initNav, initReveal, fillChrome };

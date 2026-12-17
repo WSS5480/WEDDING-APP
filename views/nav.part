@@ -5,6 +5,7 @@
     <nav aria-label="Main">
       <ul class="nav-links">
         <li><a href="/#story">Our Story</a></li>
+        <li class="hidden" data-party-link><a href="/#party">Wedding Party</a></li>
         <li><a href="/#updates">Updates</a></li>
         <li><a href="/#details">Details</a></li>
         <li><a href="/#registry">Registry</a></li>
@@ -17,6 +18,7 @@
 </header>
 <div class="mobile-menu" id="mobile-menu">
   <a href="/#story">Our Story</a>
+  <a href="/#party" class="hidden" data-party-link>Wedding Party</a>
   <a href="/#updates">Updates</a>
   <a href="/#details">Details</a>
   <a href="/rsvp">RSVP</a>

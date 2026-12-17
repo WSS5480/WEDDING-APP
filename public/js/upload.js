@@ -19,8 +19,13 @@
     });
   }
 
-  function draw(img, maxEdge) {
-    const w0 = img.naturalWidth, h0 = img.naturalHeight;
+  // square: center-crop to a square first (wedding-party headshots).
+  function draw(img, maxEdge, square) {
+    let sx = 0, sy = 0, w0 = img.naturalWidth, h0 = img.naturalHeight;
+    if (square) {
+      const side = Math.min(w0, h0);
+      sx = Math.round((w0 - side) / 2); sy = Math.round((h0 - side) / 2); w0 = h0 = side;
+    }
     const scale = Math.min(1, maxEdge / Math.max(w0, h0));
     const w = Math.max(1, Math.round(w0 * scale)), h = Math.max(1, Math.round(h0 * scale));
     const c = document.createElement('canvas');
@@ -29,19 +34,19 @@
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, w, h);
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, 0, 0, w, h);
+    ctx.drawImage(img, sx, sy, w0, h0, 0, 0, w, h);
     return c;
   }
 
   // Browsers apply EXIF orientation when drawing <img>, so output is upright.
   async function resize(file, opts) {
-    const o = Object.assign({ max: 2000, thumb: 500, quality: 0.85 }, opts || {});
+    const o = Object.assign({ max: 2000, thumb: 500, quality: 0.85, square: false }, opts || {});
     const { img, url } = await loadImage(file);
     try {
-      const full = draw(img, o.max);
+      const full = draw(img, o.max, o.square);
       let fullBlob = await toBlob(full, o.quality);
       if (fullBlob.size > 5.5 * 1024 * 1024) fullBlob = await toBlob(full, 0.7);
-      const thumbBlob = await toBlob(draw(img, o.thumb), 0.8);
+      const thumbBlob = await toBlob(draw(img, o.thumb, o.square), 0.8);
       return { full: fullBlob, thumb: thumbBlob, width: full.width, height: full.height, preview: URL.createObjectURL(thumbBlob) };
     } finally {
       URL.revokeObjectURL(url);
