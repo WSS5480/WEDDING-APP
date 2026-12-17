@@ -43,6 +43,11 @@ Wedding website for **Arlene** (the bride). Owner/requester: **Steve**. Update t
 4. Optional texting: set the three `TWILIO_*` vars; in Twilio set the number's incoming-message webhook to `{PUBLIC_URL}/sms/inbound` (HTTP POST).
 - Note: Render free Postgres expires after a period (check Render's current free-tier terms) — upgrade the DB before the wedding so RSVPs/photos aren't lost.
 
+## Live deploy (Arlene)
+- Render MY APPS: web `arlene-wedding` (srv-dchirruq1p3s73cmq5vg, Ohio, free) https://arlene-wedding.onrender.com ; DB `arlene-wedding-db` (dpg-dchirot9fdbs73cr5eh0-a, free, EXPIRES 2027-01-16 — upgrade before).
+- Repo: https://github.com/WSS5480/WEDDING-APP (main auto-deploys).
+- 2026-12-16 — Steve deleted CATALOG-APP + catalog-db from MY APPS to free 2 slots (workspace hit 25-service Hobby limit).
+
 ## Decisions (date — decision — reason)
 - 2026-12-16 — Photos stored in Postgres BYTEA — Render free web services have no persistent disk.
 - 2026-12-16 — Client-side resize (2000px/0.85 JPEG + 500px thumb), 6 MB server cap — keeps DB small and uploads fast on phones; avoids native image libs.
