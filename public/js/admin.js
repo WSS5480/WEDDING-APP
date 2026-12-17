@@ -509,7 +509,7 @@
       el('div', { class: 'grid2' }, field('Bride\'s name', inp('brideName', 'text', { maxlength: 60 })), field('Partner\'s name', inp('partnerName', 'text', { maxlength: 60 }))),
       field('Site title', inp('siteTitle', 'text', { maxlength: 120 }), 'Shown in the browser tab and in link previews when the site is shared.'),
       field('Tagline above names', inp('tagline', 'text', { maxlength: 160 })),
-      field('Hashtag', inp('hashtag', 'text', { maxlength: 60, placeholder: '#ArleneSaysIDo' }))));
+      field('Hashtag', inp('hashtag', 'text', { maxlength: 60, placeholder: '#OurBigDay' }))));
 
     v.append(panel('Date & place', null,
       el('div', { class: 'grid2' }, field('Wedding date', inp('weddingDate', 'date')), field('Start time (for the countdown)', inp('weddingTime', 'time'))),

@@ -13,6 +13,10 @@ services:
           property: connectionString
       - key: ADMIN_PIN
         sync: false
+      - key: BRIDE_NAME
+        sync: false
+      - key: PARTNER_NAME
+        sync: false
       - key: PUBLIC_URL
         sync: false
       - key: TWILIO_ACCOUNT_SID

@@ -105,7 +105,7 @@
     return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : (e164 || '');
   }
   function coupleNode(c, cls) {
-    const a = c.brideName || 'Arlene';
+    const a = c.brideName || 'Bride';
     const b = c.partnerName || '';
     return el('span', { class: cls || null }, a, b ? [el('span', { class: 'amp' }, ' & '), b] : null);
   }

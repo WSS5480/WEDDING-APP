@@ -53,10 +53,16 @@ Wedding website for **Arlene** (the bride). Owner/requester: **Steve**. Update t
 - 2026-12-16 — Fonts self-hosted instead of Google Fonts — reliability, privacy, strict CSP.
 - 2026-12-16 — Site title auto-follows the couple's names unless customized.
 
+- 2026-12-16 — App is a reusable template: one deploy per couple; `BRIDE_NAME` / `PARTNER_NAME` env seed names on first start, all else in /admin — Steve: "make it reusable".
+- 2026-12-16 — Twilio is the text sender (Steve reopened his Twilio account); manual group-text fallback stays for when it's unset.
+- 2026-12-16 — Render workspace MY APPS; free web + free Postgres for now (Steve's call). Free Postgres expires ~30 days — must upgrade before then.
+
 ## Change log
 - 2026-12-16 — Initial build: public site, RSVP, registry, photo album with lightbox + uploads, updates feed, text alerts (Twilio or manual fallback), STOP webhook, admin with drill-down dashboard, CSV export, render.yaml.
 
 ## Open items
+- Upgrade free Postgres to a paid plan before it expires (30 days from creation).
+
 1. Steve/Arlene: fill in partner name, date, venues, story, registry links, hero photo in `/admin` → Site Content / Registry.
 2. Set `ADMIN_PIN` in Render (default `2026` is shown as a warning).
 3. Decide on texting: re-open Twilio (needs A2P 10DLC registration for US numbers) or use the manual fallback.

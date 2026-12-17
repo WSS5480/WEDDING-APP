@@ -13,7 +13,7 @@
     clear($('monogram')).append(ini[0] || 'A', ini[1] ? el('span', { class: 'amp' }, '&') : '', ini[1] || '');
     $('hero-tagline').textContent = c.tagline || 'We are getting married';
     const h1 = clear($('hero-names'));
-    h1.append(c.brideName || 'Arlene');
+    h1.append(c.brideName || 'Bride');
     if (c.partnerName) h1.append(el('span', { class: 'amp' }, '&'), c.partnerName);
     $('hero-date').textContent = W.fmtDay(c.weddingDate);
     $('hero-city').textContent = c.city || '';

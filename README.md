@@ -1,4 +1,6 @@
-# Arlene's Wedding Site
+# Wedding Site (reusable)
+
+One deploy per couple. First deploy: Arlene's wedding. Set `BRIDE_NAME` / `PARTNER_NAME` in Render before the first start to seed names; everything else is edited in `/admin`.
 
 Wedding website with announcements and updates, RSVP, registry links, text alerts and a shared photo album. Node + Express + Postgres, plain HTML/CSS/JS. Deploys to Render.
 

@@ -63,7 +63,7 @@ function baseUrl(req) {
 }
 
 function coupleName(c) {
-  const a = (c.brideName || 'Arlene').trim();
+  const a = (c.brideName || 'Bride').trim();
   const b = (c.partnerName || '').trim();
   return b ? `${a} & ${b}` : a;
 }
