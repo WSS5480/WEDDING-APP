@@ -644,6 +644,7 @@
 
     // Hero photo (saves immediately)
     let syncWmNote = null; // set by the watermark panel below
+    let flRecolor = null; // set by the Flowers panel; recolors its thumbnails/preview when the colors change
     let heroPal = c.colors || {}; // becomes the live color picker values once that panel is built
     const hs = { style: c.heroStyle === 'background' ? 'background' : 'banner', opacity: Number(c.heroBgOpacity) || 0.12 };
     const prev = el('div', { class: 'hero-prev' });
@@ -861,12 +862,101 @@
       el('div', { class: 'pal-save' }, palName, palBtn),
       btn('Reset to default', () => setColors(DEF), 'btn-link')));
 
+    // ---------- fancy flowers (saves right away; art in /js/florals.js, colored by the picker colors) ----------
+    const FL = window.Florals;
+    const flc = Object.assign({ style: 'none', placement: 'hero', size: 'medium', opacity: 85, motion: false }, c.florals || {});
+    const flStatus = el('div', { class: 'small muted', role: 'status' });
+    let flTimer = null;
+    const saveFl = () => {
+      clearTimeout(flTimer);
+      flTimer = setTimeout(async () => {
+        try {
+          const out = await aapi('/api/admin/content', { method: 'PUT', json: { florals: { ...flc } } });
+          if (out && out.content) c.florals = out.content.florals;
+          flStatus.textContent = 'Saved.';
+        } catch (e) { flStatus.textContent = e.message; }
+      }, 350);
+    };
+    const flPal = (node) => {
+      node.style.setProperty('--sage', col.primary); node.style.setProperty('--gold', col.accent);
+      node.style.setProperty('--ivory', col.background); node.style.setProperty('--ink', col.text);
+    };
+    const flStyles = el('div', { class: 'fl-styles', role: 'radiogroup', 'aria-label': 'Flower style' });
+    const flBtns = [['none', 'None'], ...(FL ? FL.STYLES : [])].map(([val, label]) => {
+      const thumb = el('span', { class: 'fl-thumb', 'aria-hidden': 'true' });
+      if (val === 'none') thumb.append(el('span', { class: 'fl-none' }, 'No flowers'));
+      else thumb.append(FL.node(val, 'accent'));
+      return el('button', {
+        type: 'button', role: 'radio', class: 'fl-opt', 'aria-checked': String(flc.style === val), 'data-val': val,
+        onclick: () => { if (flc.style === val) return; flc.style = val; syncFl(); saveFl(); },
+      }, thumb, el('span', { class: 'fl-name' }, label));
+    });
+    flStyles.append(...flBtns);
+    const segOf = (label, key, opts) => {
+      const box = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': label });
+      const bs = opts.map(([val, text]) => el('button', {
+        type: 'button', role: 'radio', 'aria-checked': String(flc[key] === val), 'data-val': val,
+        onclick: () => { if (flc[key] === val) return; flc[key] = val; syncFl(); saveFl(); },
+      }, text));
+      box.append(...bs);
+      return { box, sync: () => bs.forEach((x) => x.setAttribute('aria-checked', String(x.dataset.val === flc[key]))) };
+    };
+    const flPlace = segOf('Where the flowers go', 'placement', [['hero', 'Hero only'], ['dividers', 'Hero + section dividers'], ['throughout', 'Throughout']]);
+    const flSize = segOf('Flower size', 'size', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]);
+    const flPct = el('output', { class: 'wm-pct' }, flc.opacity + '%');
+    const flOp = el('input', { type: 'range', min: 40, max: 100, step: 5, value: flc.opacity, 'aria-label': 'Flower opacity', class: 'range' });
+    flOp.addEventListener('input', () => { flc.opacity = Number(flOp.value); flPct.textContent = flOp.value + '%'; drawFlPrev(); saveFl(); });
+    const flMotion = toggle('Gentle motion', 'A slow, subtle sway on the hero flowers. Off for anyone whose phone asks for reduced motion.', flc.motion, (on) => { flc.motion = on; saveFl(); });
+    // Live preview: a mini home page — hero with corners, a divider, and a section with its corner accent.
+    const flPrev = el('div', { class: 'flp', 'aria-hidden': 'true' });
+    function drawFlPrev() {
+      flPal(flPrev);
+      flPrev.style.background = col.background; flPrev.style.color = col.text;
+      clear(flPrev);
+      const op = String(flc.opacity / 100), sc = { small: 0.75, medium: 1, large: 1.25 }[flc.size] || 1;
+      flPrev.style.setProperty('--fl-op', op); flPrev.style.setProperty('--fl-scale', String(sc));
+      const on = FL && FL.has(flc.style);
+      const names = el('div', { class: 'flp-names' }, c.couple || 'The couple');
+      names.style.color = col.primary;
+      const hero = el('div', { class: 'flp-hero' });
+      if (on) hero.append(el('div', { class: 'fl-layer flp-corners' }, FL.node(flc.style, 'corner', 'fl-corner tl'), FL.node(flc.style, 'corner', 'fl-corner br')));
+      hero.append(el('div', { class: 'flp-in' }, el('div', { class: 'flp-label' }, 'We are getting married'), names, el('span', { class: 'flp-btn' }, 'RSVP')));
+      const sec = el('div', { class: 'flp-sec' });
+      if (on && flc.placement === 'throughout') sec.append(el('div', { class: 'fl-layer fl-sec flp-acc' }, FL.node(flc.style, 'accent', 'fl-accent')));
+      const h = el('div', { class: 'flp-h' }, 'Our Story');
+      h.style.color = col.primary;
+      const orn = el('div', { class: 'flp-orn' });
+      if (on && flc.placement !== 'hero') orn.append(FL.node(flc.style, 'divider'));
+      else { orn.classList.add('plain'); orn.style.color = col.accent; }
+      sec.append(el('div', { class: 'flp-in' }, h, orn, el('div', { class: 'flp-p' }, 'Section text sits here, clear of the flowers.')));
+      flPrev.append(hero, sec);
+      flPrev.classList.toggle('motion', on && flc.motion);
+    }
+    const flOpts = el('div', { class: 'fl-opts' },
+      el('div', { class: 'field' }, el('div', { class: 'flabel' }, 'Where'), flPlace.box,
+        el('div', { class: 'hint' }, 'Hero only: corners of the top of the home page (and page titles). Dividers: a small sprig under each section title. Throughout: plus a corner accent on each section.')),
+      el('div', { class: 'field' }, el('div', { class: 'flabel' }, 'Size'), flSize.box),
+      el('div', { class: 'field' }, el('div', { class: 'flabel' }, 'Opacity ', flPct), flOp, el('div', { class: 'hint' }, '40% is soft and faint, 100% is full color.')),
+      flMotion);
+    function syncFl() {
+      flBtns.forEach((x) => x.setAttribute('aria-checked', String(x.dataset.val === flc.style)));
+      flPlace.sync(); flSize.sync();
+      flOpts.classList.toggle('hidden', flc.style === 'none');
+      drawFlPrev();
+    }
+    flRecolor = () => { flPal(flStyles); drawFlPrev(); };
+    flPal(flStyles);
+    syncFl();
+    v.append(panel('Flowers', 'Watercolor flowers in your wedding colors (they change with the colors above). Pick a style — None keeps the site plain. Saves right away.',
+      flStyles, flOpts, el('div', { class: 'flabel', style: 'margin-top:14px' }, 'Preview'), flPrev, flStatus));
+
     // ---------- background watermark photo (saves right away) ----------
     const wm = { url: c.watermarkUrl, opacity: c.watermarkOpacity, style: c.watermarkStyle };
     const wprev = el('div', { class: 'wm-prev' });
     const wlayer = el('div', { class: 'wm-layer' });
     wprev.append(wlayer, el('div', { class: 'wm-sample' }, el('b', null, c.couple || 'The couple'), el('span', null, 'Your page text sits on top of the photo like this.')));
     function drawW() {
+      if (flRecolor) flRecolor();
       wprev.style.background = col.background;
       wprev.style.color = col.text;
       wlayer.style.backgroundImage = wm.url ? `url("${wm.url.replace(/"/g, '')}")` : '';

@@ -180,6 +180,47 @@
     document.querySelectorAll('[data-hashtag]').forEach((n) => { n.textContent = c.hashtag || ''; n.classList.toggle('hidden', !c.hashtag); });
     document.querySelectorAll('[data-party-link]').forEach((n) => n.classList.toggle('hidden', !(c.partyCount > 0)));
     applyWatermark(c);
+    applyFlorals(c);
+  }
+
+  // Fancy flowers (admin → Site Content → Flowers). Purely decorative: aria-hidden, pointer-events none, drawn
+  // under the text (z-index), clipped by their containers so they never widen the page. Idempotent.
+  const FL_SCALE = { small: 0.75, medium: 1, large: 1.25 };
+  function applyFlorals(c) {
+    const F = window.Florals;
+    const fl = (c && c.florals) || {};
+    const body = document.body;
+    document.querySelectorAll('.fl-layer, .fl-div').forEach((n) => n.remove());
+    document.querySelectorAll('.ornament.fl-on').forEach((n) => { n.classList.remove('fl-on'); n.querySelectorAll('svg.fl').forEach((x) => x.remove()); });
+    body.classList.remove('fl-on', 'fl-throughout', 'fl-motion');
+    if (!F || !F.has(fl.style)) return;
+    const st = fl.style, where = fl.placement;
+    body.classList.add('fl-on');
+    body.classList.toggle('fl-throughout', where === 'throughout');
+    body.classList.toggle('fl-motion', fl.motion === true);
+    body.style.setProperty('--fl-op', String(Math.min(100, Math.max(40, Number(fl.opacity) || 85)) / 100));
+    body.style.setProperty('--fl-scale', String(FL_SCALE[fl.size] || 1));
+    const layer = (cls, ...svgs) => el('div', { class: 'fl-layer ' + cls, 'aria-hidden': 'true' }, svgs);
+    // Home hero: top-left + bottom-right corner arrangements.
+    const hero = document.querySelector('.hero');
+    if (hero) {
+      const ph = hero.querySelector('.hero-photo');
+      hero.insertBefore(layer('fl-hero', F.node(st, 'corner', 'fl-corner tl'), F.node(st, 'corner', 'fl-corner br')), ph ? ph.nextSibling : hero.firstChild);
+    }
+    // Other pages: their page heading is the "hero" — a small accent in each top corner.
+    document.querySelectorAll('.page-head').forEach((ph) => {
+      ph.classList.add('fl-head');
+      ph.prepend(layer('fl-sec fl-pagehead', F.node(st, 'accent', 'fl-accent')), layer('fl-sec right fl-pagehead', F.node(st, 'accent', 'fl-accent')));
+    });
+    if (where === 'hero') return;
+    // Section dividers: the sprig replaces the small leaf ornament; pages without one get a sprig under the title.
+    document.querySelectorAll('[data-ornament]').forEach((n) => { n.classList.add('fl-on'); n.appendChild(F.node(st, 'divider')); });
+    document.querySelectorAll('.page-head h1').forEach((h) => h.after(el('div', { class: 'fl-div', 'aria-hidden': 'true' }, F.node(st, 'divider'))));
+    if (where !== 'throughout' || !hero) return;
+    // Throughout: a corner accent on each home section, alternating sides.
+    document.querySelectorAll('main > .section').forEach((sec, i) => {
+      sec.prepend(layer('fl-sec' + (i % 2 ? ' right' : ''), F.node(st, 'accent', 'fl-accent')));
+    });
   }
 
   // Faint full-page background photo. A real element (not background-attachment: fixed, which iOS Safari ignores).
@@ -378,7 +419,7 @@
     setInterval(checkForUpdate, 5 * 60 * 1000);
   }
 
-  window.W = { el, clear, icon, api, fmtTime, fmtDateISO, fmtDay, fmtStamp, paragraphs, mapsUrl, prettyPhone, coupleNode, toast, copyText, initNav, initReveal, fillChrome, setRefresh, setDirtyCheck, hardReload, checkForUpdate };
+  window.W = { el, clear, icon, api, fmtTime, fmtDateISO, fmtDay, fmtStamp, paragraphs, mapsUrl, prettyPhone, coupleNode, toast, copyText, initNav, initReveal, fillChrome, applyFlorals, setRefresh, setDirtyCheck, hardReload, checkForUpdate };
   document.addEventListener('DOMContentLoaded', initNav);
   document.addEventListener('DOMContentLoaded', initPullRefresh);
   document.addEventListener('DOMContentLoaded', initAutoUpdate);

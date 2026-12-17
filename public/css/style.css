@@ -466,3 +466,68 @@ body.has-watermark main .label:not(.hero.has-photo .label) { color: color-mix(in
 
 /* Site uses its own pull-to-refresh (common.js); stop the browser's so a pull never refreshes twice. */
 html, body { overscroll-behavior-y: contain; }
+
+/* ---------- fancy flowers (admin → Site Content → Flowers; art in /js/florals.js) ----------
+   Colors are derived on the .fl element itself (not :root) so a wrapper that sets --sage/--gold/--ivory/--ink
+   (the admin previews) recolors the art too. Leaf green is blended toward the accent so foliage suits any palette. */
+.fl {
+  --fl-a: var(--gold); --fl-b: var(--sage); --fl-bg: var(--ivory);
+  --fl-a-light: color-mix(in oklab, var(--fl-a) 38%, var(--fl-bg));
+  --fl-a-mid: color-mix(in oklab, var(--fl-a) 72%, var(--fl-bg));
+  --fl-a-deep: color-mix(in oklab, var(--fl-a) 82%, #2B211C);
+  --fl-b-light: color-mix(in oklab, var(--fl-b) 30%, var(--fl-bg));
+  --fl-b-mid: color-mix(in oklab, var(--fl-b) 62%, var(--fl-bg));
+  --fl-b-deep: color-mix(in oklab, var(--fl-b) 88%, #1E1E1E);
+  --fl-w: color-mix(in oklab, var(--fl-a) 8%, #FFFDF8);
+  --fl-w-mid: color-mix(in oklab, var(--fl-a) 22%, #FBF6EE);
+  --fl-w-deep: color-mix(in oklab, var(--fl-a) 55%, #E8DFD2);
+  --fl-leaf: color-mix(in oklab, #6E8B5E 64%, var(--fl-a));
+  --fl-leaf-light: color-mix(in oklab, var(--fl-leaf) 50%, var(--fl-bg));
+  --fl-leaf-deep: color-mix(in oklab, var(--fl-leaf) 72%, #1C2417);
+  --fl-euc: color-mix(in oklab, color-mix(in oklab, #86A39A 72%, var(--fl-b)) 70%, var(--fl-bg));
+  --fl-euc-light: color-mix(in oklab, var(--fl-euc) 45%, var(--fl-bg));
+  --fl-euc-deep: color-mix(in oklab, var(--fl-euc) 70%, #1F2A27);
+  --fl-ink: color-mix(in oklab, var(--fl-b) 80%, var(--ink));
+  display: block; overflow: visible; pointer-events: none;
+}
+.fl .ln { stroke-width: 1.15px; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.fl-lineart .ln[style*="--fl-bg"] { fill-opacity: .92; }
+/* containers: never catch taps, never widen the page */
+.fl-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; opacity: var(--fl-op, .9); }
+.fl-layer .fl { position: absolute; }
+body.fl-on .hero-inner { position: relative; z-index: 1; }
+/* Hero corners: art is anchored top-left; the bottom-right one is the same art turned 180°. */
+.fl-hero .fl-corner { width: min(calc(var(--fl-hero-w) * var(--fl-scale, 1)), var(--fl-hero-max, 100vw)); height: auto; }
+.fl-hero .fl-corner.tl { top: -6px; left: -6px; transform-origin: 0 0; }
+.fl-hero .fl-corner.br { bottom: -6px; right: -6px; transform: rotate(180deg); }
+.fl-hero { --fl-hero-w: min(42vw, 190px); --fl-hero-max: 46vw; }
+@media (min-width: 600px) { .fl-hero { --fl-hero-w: min(32vw, 300px); --fl-hero-max: 36vw; } }
+@media (min-width: 1000px) { .fl-hero { --fl-hero-w: min(30vw, 400px); } }
+/* Banner hero (photo): soften the flowers a touch so they frame the photo instead of fighting it. */
+.hero.has-photo .fl-hero { opacity: calc(var(--fl-op, .9) * .92); }
+/* Section corner accents (Throughout) */
+body.fl-throughout main > .section, body.fl-on .page-head { position: relative; overflow: hidden; overflow: clip; }
+body.fl-throughout main > .section > :not(.fl-layer), body.fl-on .page-head > :not(.fl-layer) { position: relative; z-index: 1; }
+.fl-pagehead { --fl-acc-w: min(20vw, 84px); }
+@media (min-width: 600px) { .fl-pagehead { --fl-acc-w: 140px; } }
+@media (min-width: 1000px) { .fl-pagehead { --fl-acc-w: 170px; } }
+.fl-sec .fl-accent { width: min(calc(var(--fl-acc-w) * var(--fl-scale, 1)), 32vw); height: auto; top: -4px; left: -4px; }
+.fl-sec.right .fl-accent { left: auto; right: -4px; transform: scaleX(-1); }
+.fl-sec { --fl-acc-w: min(29vw, 112px); }
+@media (min-width: 600px) { .fl-sec { --fl-acc-w: 150px; } }
+@media (min-width: 1000px) { .fl-sec { --fl-acc-w: 190px; } }
+/* Section dividers: the sprig replaces the little leaf ornament (lines on each side stay, shorter). */
+.ornament.fl-on { max-width: 320px; gap: 6px; }
+.ornament.fl-on > svg:not(.fl) { display: none; }
+.ornament .fl, .fl-div .fl { width: calc(150px * var(--fl-scale, 1)); max-width: 60vw; height: auto; flex: none; opacity: var(--fl-op, .9); }
+.fl-div { display: flex; justify-content: center; margin: 16px auto 0; pointer-events: none; }
+/* Gentle motion (opt-in, never with reduced motion) */
+@media (prefers-reduced-motion: no-preference) {
+  body.fl-motion .fl-hero .fl-corner.tl { animation: fl-sway-tl 9s ease-in-out infinite alternate; will-change: transform; }
+  body.fl-motion .fl-hero .fl-corner.br { animation: fl-sway-br 10s ease-in-out infinite alternate; will-change: transform; }
+  body.fl-motion .fl-sec .fl-accent { animation: fl-sway-tl 11s ease-in-out infinite alternate; transform-origin: 0 0; }
+  body.fl-motion .fl-sec.right .fl-accent { animation-name: fl-sway-tr; transform-origin: 100% 0; }
+}
+@keyframes fl-sway-tl { from { transform: rotate(-1.2deg); } to { transform: rotate(1.4deg); } }
+@keyframes fl-sway-br { from { transform: rotate(178.8deg); } to { transform: rotate(181.3deg); } }
+@keyframes fl-sway-tr { from { transform: scaleX(-1) rotate(-1.2deg); } to { transform: scaleX(-1) rotate(1.4deg); } }

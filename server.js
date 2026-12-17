@@ -244,6 +244,34 @@ function wmOpacity(v, def = WM_DEFAULT) {
   if (!Number.isFinite(n)) return def;
   return Math.round(Math.min(WM_MAX, Math.max(WM_MIN, n)) * 100) / 100;
 }
+// Fancy flowers: strict enums + numeric range. normFlorals() never throws (bad stored data → defaults).
+const FL_STYLES = ['none', 'roses', 'peonies', 'eucalyptus', 'wildflowers', 'lineart'];
+const FL_PLACEMENTS = ['hero', 'dividers', 'throughout'];
+const FL_SIZES = ['small', 'medium', 'large'];
+const FL_DEFAULT = { style: 'none', placement: 'hero', size: 'medium', opacity: 85, motion: false };
+function normFlorals(f) {
+  const x = f && typeof f === 'object' && !Array.isArray(f) ? f : {};
+  const op = Number(x.opacity);
+  return {
+    style: FL_STYLES.includes(x.style) ? x.style : FL_DEFAULT.style,
+    placement: FL_PLACEMENTS.includes(x.placement) ? x.placement : FL_DEFAULT.placement,
+    size: FL_SIZES.includes(x.size) ? x.size : FL_DEFAULT.size,
+    opacity: Number.isInteger(op) && op >= 40 && op <= 100 ? op : FL_DEFAULT.opacity,
+    motion: x.motion === true,
+  };
+}
+function cleanFlorals(f) {
+  if (!f || typeof f !== 'object' || Array.isArray(f)) return { error: 'Flowers settings must be an object.' };
+  const keys = Object.keys(f);
+  if (keys.some((k) => !(k in FL_DEFAULT))) return { error: 'Unknown flowers setting.' };
+  if (!FL_STYLES.includes(f.style)) return { error: 'Unknown flower style.' };
+  if (!FL_PLACEMENTS.includes(f.placement)) return { error: 'Unknown flower placement.' };
+  if (!FL_SIZES.includes(f.size)) return { error: 'Flower size must be small, medium or large.' };
+  if (typeof f.opacity !== 'number' || !Number.isInteger(f.opacity) || f.opacity < 40 || f.opacity > 100) return { error: 'Flower opacity must be a whole number from 40 to 100.' };
+  if (typeof f.motion !== 'boolean') return { error: 'Gentle motion must be on or off.' };
+  return { data: { style: f.style, placement: f.placement, size: f.size, opacity: f.opacity, motion: f.motion } };
+}
+
 function publicContent(c) {
   const out = { ...c };
   out.couple = coupleName(c);
@@ -269,6 +297,7 @@ function publicContent(c) {
   out.colorsDefault = theme.DEFAULT_COLORS;
   out.theme = theme.themeVars(c.colors);
   out.partyGroupBySide = c.partyGroupBySide === true;
+  out.florals = normFlorals(c.florals);
   return out;
 }
 
@@ -676,6 +705,11 @@ function cleanContent(body) {
     const n = typeof b.heroBgOpacity === 'number' ? b.heroBgOpacity : NaN;
     if (!Number.isFinite(n) || n < WM_MIN - 1e-9 || n > WM_MAX + 1e-9) return { error: 'Cover background strength must be between 3% and 30%.' };
     out.heroBgOpacity = wmOpacity(n, HERO_BG_DEFAULT);
+  }
+  if ('florals' in b) {
+    const fl = cleanFlorals(b.florals);
+    if (fl.error) return { error: fl.error };
+    out.florals = fl.data;
   }
   if ('mealOptions' in b) {
     const arr = Array.isArray(b.mealOptions) ? b.mealOptions : String(b.mealOptions || '').split('\n');
