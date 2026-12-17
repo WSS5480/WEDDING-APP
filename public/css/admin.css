@@ -261,3 +261,13 @@ html, body { overscroll-behavior-y: contain; }
 .wm-note { color: #3F4A33; background: #EEF2E6; border: 1px solid #D3DCC4; border-radius: 10px; padding: 8px 12px; margin-bottom: 10px; font-size: 14px; }
 .hero-ctl { margin-top: 16px; }
 .hero-prev.see .wm-sample span { font-family: var(--sans); font-size: 14px; line-height: 1.4; display: block; }
+/* My palettes (saved) + "Save as my palette" + inline hex error */
+.presets.mine { margin-top: -6px; }
+.preset-wrap { position: relative; min-width: 0; display: flex; }
+.preset-wrap .preset { flex: 1; padding-right: 38px; }
+.preset-del { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
+.preset-del:hover, .preset-del:focus-visible { background: var(--ivory); color: var(--danger); }
+.crow .cerr { grid-column: 1 / -1; color: var(--danger); line-height: 1.35; }
+.pal-save { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0 6px; }
+.pal-save input { flex: 1 1 200px; min-width: 0; min-height: 44px; }
+.pal-save .btn { flex: none; }

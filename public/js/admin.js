@@ -67,6 +67,12 @@
     return close;
   }
 
+  // '3b5', '#3B5', '3b5167', '#3B5167' → '#3B5167'; anything else → null.
+  function normHex(v) {
+    let x = String(v || '').trim().replace(/^#/, '');
+    if (/^[0-9a-fA-F]{3}$/.test(x)) x = x.split('').map((ch) => ch + ch).join('');
+    return /^[0-9a-fA-F]{6}$/.test(x) ? '#' + x.toUpperCase() : null;
+  }
   const PRESETS = [
     ['Sage & Gold', { primary: '#5E6B4E', accent: '#B8975A', background: '#FBF8F3', text: '#2F2F2C' }],
     ['Dusty Blue & Silver', { primary: '#56708A', accent: '#9AA3AD', background: '#F6F8FA', text: '#2C333A' }],
@@ -742,7 +748,7 @@
     }
     function setColors(next) {
       Object.assign(col, next);
-      COLOR_FIELDS.forEach(([k]) => { pickers[k].pick.value = col[k].toLowerCase(); pickers[k].hex.value = col[k]; pickers[k].hex.classList.remove('bad'); });
+      COLOR_FIELDS.forEach(([k]) => { pickers[k].pick.value = col[k].toLowerCase(); pickers[k].hex.value = col[k]; pickers[k].showErr(false); });
       drawSwatch();
       if (typeof drawW === 'function') drawW();
       drawHeroPrev();
@@ -751,17 +757,29 @@
     const rows = el('div', { class: 'crows' });
     COLOR_FIELDS.forEach(([k, name, hint]) => {
       const pick = el('input', { type: 'color', value: col[k].toLowerCase(), 'aria-label': `${name} color picker` });
-      const hex = el('input', { type: 'text', value: col[k], maxlength: 7, spellcheck: 'false', autocapitalize: 'characters', 'aria-label': `${name} hex value`, class: 'hexin' });
-      pick.addEventListener('input', () => { col[k] = pick.value.toUpperCase(); hex.value = col[k]; hex.classList.remove('bad'); drawSwatch(); drawW(); drawHeroPrev(); mark(); });
+      const errId = 'cerr-' + k;
+      const hex = el('input', { type: 'text', value: col[k], maxlength: 9, spellcheck: 'false', autocapitalize: 'characters', autocomplete: 'off', 'aria-label': `${name} hex value`, 'aria-describedby': errId, class: 'hexin' });
+      const err = el('div', { class: 'cerr small hidden', id: errId, role: 'alert' });
+      const showErr = (on) => {
+        hex.classList.toggle('bad', on);
+        hex.setAttribute('aria-invalid', on ? 'true' : 'false');
+        err.textContent = on ? 'Use a hex color like #3B5167 or 3B5 (3 or 6 digits, 0–9 and A–F).' : '';
+        err.classList.toggle('hidden', !on);
+      };
+      pick.addEventListener('input', () => { col[k] = pick.value.toUpperCase(); hex.value = col[k]; showErr(false); drawSwatch(); drawW(); drawHeroPrev(); mark(); });
       hex.addEventListener('input', () => {
-        let x = hex.value.trim();
-        if (x && x[0] !== '#') x = '#' + x;
-        const ok = /^#[0-9a-fA-F]{6}$/.test(x);
-        hex.classList.toggle('bad', !ok);
-        if (ok) { col[k] = x.toUpperCase(); pick.value = x.toLowerCase(); drawSwatch(); drawW(); drawHeroPrev(); mark(); }
+        const x = normHex(hex.value);
+        // Don't nag while typing the first few characters; show the error once it can't become valid.
+        const partial = /^#?[0-9a-fA-F]{0,5}$/.test(hex.value.trim());
+        showErr(!x && !partial);
+        if (x) { col[k] = x; pick.value = x.toLowerCase(); drawSwatch(); drawW(); drawHeroPrev(); mark(); }
       });
-      pickers[k] = { pick, hex };
-      rows.append(el('div', { class: 'crow' }, pick, el('div', { class: 'cmeta' }, el('b', null, name), el('span', null, hint)), hex));
+      hex.addEventListener('change', () => {
+        const x = normHex(hex.value);
+        if (x) { hex.value = x; showErr(false); } else showErr(true);
+      });
+      pickers[k] = { pick, hex, showErr };
+      rows.append(el('div', { class: 'crow' }, pick, el('div', { class: 'cmeta' }, el('b', null, name), el('span', null, hint)), hex, err));
     });
     const presets = el('div', { class: 'presets' });
     PRESETS.forEach(([name, p]) => {
@@ -769,9 +787,43 @@
       ['primary', 'accent', 'background'].forEach((k) => { const i = el('i'); i.style.background = p[k]; dots.append(i); });
       presets.append(el('button', { type: 'button', class: 'preset', onclick: () => setColors(p) }, dots, el('span', null, name)));
     });
+    // "My palettes": saved by the admin (or by the import). Tap to apply (then Save changes), × to delete.
+    const mineLbl = el('div', { class: 'flabel' }, 'My palettes');
+    const mine = el('div', { class: 'presets mine' });
+    function drawMine(list) {
+      clear(mine);
+      mineLbl.classList.toggle('hidden', !list.length);
+      mine.classList.toggle('hidden', !list.length);
+      list.forEach((p) => {
+        const dots = el('span', { class: 'dots', 'aria-hidden': 'true' });
+        ['primary', 'accent', 'background'].forEach((k) => { const i = el('i'); i.style.background = p.colors[k]; dots.append(i); });
+        mine.append(el('div', { class: 'preset-wrap' },
+          el('button', { type: 'button', class: 'preset', onclick: () => setColors(p.colors) }, dots, el('span', null, p.name)),
+          el('button', { type: 'button', class: 'preset-del', 'aria-label': `Delete palette ${p.name}`, onclick: async () => {
+            if (!confirm(`Delete the palette "${p.name}"? The site's current colors don't change.`)) return;
+            try { drawMine((await aapi('/api/admin/palettes/' + encodeURIComponent(p.id), { method: 'DELETE' })).palettes); toast('Palette deleted'); } catch (e) { toast(e.message); }
+          } }, '×')));
+      });
+    }
+    drawMine([]);
+    aapi('/api/admin/palettes').then((d) => drawMine(d.palettes)).catch(() => {});
+    const palName = el('input', { type: 'text', maxlength: 40, placeholder: 'Palette name, e.g. Our colors', 'aria-label': 'New palette name' });
+    const palBtn = btn('Save as my palette', async () => {
+      const name = palName.value.trim();
+      if (!name) { palName.focus(); toast('Give the palette a name first.'); return; }
+      if (Object.values(pickers).some((x) => x.hex.classList.contains('bad'))) { toast('Fix the color value marked in red first.'); return; }
+      busy(palBtn, true, 'Saving…');
+      try {
+        const out = await aapi('/api/admin/palettes', { method: 'POST', json: { name, colors: { ...col } } });
+        drawMine(out.palettes);
+        palName.value = '';
+        toast(out.updated ? 'Palette updated' : 'Palette saved');
+      } catch (e) { toast(e.message); } finally { busy(palBtn, false); }
+    }, 'btn btn-ghost btn-sm');
     drawSwatch();
-    v.append(panel('Wedding colors', 'Match the site to the wedding colors. Tap a palette or pick your own, then Save changes.',
-      el('div', { class: 'flabel' }, 'Quick palettes'), presets, rows, swatch, warn,
+    v.append(panel('Wedding colors', 'Match the site to the wedding colors. Tap a palette or pick any color (picker or hex), then Save changes.',
+      el('div', { class: 'flabel' }, 'Quick palettes'), presets, mineLbl, mine, rows, swatch, warn,
+      el('div', { class: 'pal-save' }, palName, palBtn),
       btn('Reset to default', () => setColors(DEF), 'btn-link')));
 
     // ---------- background watermark photo (saves right away) ----------
@@ -867,6 +919,7 @@
       payload.rsvpForceOpen = force.checked;
       payload.schedule = sched;
       payload.faq = faq;
+      if (Object.values(pickers).some((x) => x.hex.classList.contains('bad'))) { toast('Fix the color value marked in red first.'); return; }
       payload.colors = { ...col };
       const sb = $('savebar-btn');
       busy(sb, true, 'Saving…');

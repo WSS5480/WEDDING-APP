@@ -9,6 +9,7 @@ const db = require('./lib/db');
 const sms = require('./lib/sms');
 const U = require('./lib/util');
 const theme = require('./lib/theme');
+const palettes = require('./lib/palettes');
 const importer = require('./lib/importer');
 
 const PORT = process.env.PORT || 3000;
@@ -732,6 +733,22 @@ app.post('/api/admin/hero', photoFields, wrap(async (req, res) => {
   await db.setSetting('content', { ...c, heroPhotoId: out.photo.id });
   if (old) await db.q(`DELETE FROM photos WHERE id=$1 AND kind='hero'`, [old]);
   res.json({ ok: true, heroUrl: `/photo/${out.photo.id}/full` });
+}));
+
+// Saved color palettes ("Save as my palette"). Applying one only fills the color pickers; Save changes stores it.
+app.get('/api/admin/palettes', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store').json({ palettes: await palettes.list(), max: palettes.MAX });
+}));
+app.post('/api/admin/palettes', wrap(async (req, res) => {
+  const b = req.body || {};
+  const out = await palettes.add(b.name, b.colors, 'admin');
+  if (out.error) return bad(res, out.error, 400);
+  res.json({ ok: true, palettes: out.palettes, updated: out.updated });
+}));
+app.delete('/api/admin/palettes/:id', wrap(async (req, res) => {
+  if (!/^[0-9a-f]{12}$/.test(req.params.id)) return bad(res, 'Bad palette id.', 400);
+  if (!(await palettes.remove(req.params.id))) return bad(res, 'That palette is gone already.', 404);
+  res.json({ ok: true, palettes: await palettes.list() });
 }));
 
 app.delete('/api/admin/hero', wrap(async (req, res) => {
