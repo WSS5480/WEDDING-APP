@@ -11,6 +11,7 @@
     'America/Anchorage', 'Pacific/Honolulu', 'America/Puerto_Rico', 'America/Mexico_City', 'America/Monterrey'];
 
   const S = { tab: 'dash', summary: null, rsvps: null, content: null, dirty: false, saveFn: null, pollTimer: null };
+  W.setDirtyCheck(() => S.dirty); // auto-update (common.js) won't reload over unsaved edits
 
   // ---------- small UI helpers ----------
   const view = () => $('view');

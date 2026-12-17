@@ -46,6 +46,14 @@ app.use((req, res, next) => {
 
 app.get('/healthz', (req, res) => res.type('text/plain').send('ok'));
 
+// Build id: pages carry it in <meta name="build">; common.js compares it with /api/version when the
+// home-screen app is opened/resumed and reloads to pick up a new deploy. Render sets RENDER_GIT_COMMIT;
+// elsewhere it's boot time + the page asset version (changes on every restart, which is harmless).
+const ASSET_V = (/\?v=(\w+)/.exec(fs.readFileSync(path.join(__dirname, 'views', 'head.part'), 'utf8')) || [])[1] || '0';
+const BUILD = String(process.env.RENDER_GIT_COMMIT || '').replace(/[^\w.-]/g, '').slice(0, 12) ||
+  crypto.createHash('sha256').update(Date.now() + ':' + ASSET_V).digest('hex').slice(0, 12);
+app.get('/api/version', (req, res) => res.set('Cache-Control', 'no-store').json({ v: BUILD }));
+
 app.use(express.json({ limit: '300kb' }));
 
 const upload = multer({
@@ -182,6 +190,7 @@ async function sendPage(req, res, file, suffix) {
     // Wedding colors: only strict #RRGGBB values reach this (lib/theme.js), so the style block can't be injected into.
     THEME: `<style id="theme">${theme.themeCss(c.colors)}</style>`,
     THEME_COLOR: theme.normalize(c.colors).background,
+    BUILD,
   };
   const html = readHtml(file).replace(/{{([A-Z_]+)}}/g, (m, k) => (k in vars ? vars[k] : m));
   res.set('Cache-Control', 'no-cache').type('html').send(html);
@@ -193,7 +202,7 @@ app.get('/photos', wrap((req, res) => sendPage(req, res, 'photos.html', 'Photos'
 app.get('/privacy', wrap((req, res) => sendPage(req, res, 'privacy.html', 'Privacy Policy')));
 app.get('/terms', wrap((req, res) => sendPage(req, res, 'terms.html', 'SMS Terms')));
 app.get('/admin', (req, res) => {
-  res.set('Cache-Control', 'no-store').sendFile(path.join(__dirname, 'views', 'admin.html'));
+  res.set('Cache-Control', 'no-store').type('html').send(readHtml('admin.html').replace('{{BUILD}}', BUILD));
 });
 
 // Monogram favicon from the couple's initials.

@@ -238,9 +238,10 @@
   function formTyped() {
     return !!(typedIn && typedIn.isConnected && typedIn.offsetParent !== null);
   }
+  // Tracked on every device: pull-to-refresh and auto-update both avoid wiping a half-typed form.
+  document.addEventListener('input', (e) => { const f = e.target.closest && e.target.closest('form'); if (f) typedIn = f; }, true);
   function initPullRefresh() {
     if (!ptrWanted()) return;
-    document.addEventListener('input', (e) => { const f = e.target.closest && e.target.closest('form'); if (f) typedIn = f; }, true);
     const THRESHOLD = 70; // px the indicator must travel before letting go refreshes
     const MAX = 110;
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -289,10 +290,13 @@
       draw(THRESHOLD);
       live.textContent = 'Refreshing…';
       try {
+        // A new deploy is out and nothing unsaved: load the new version instead of just re-fetching data.
+        const nv = refreshFn && !isDirty() ? await serverBuild() : null;
+        if (nv && myBuild() && nv !== myBuild()) { hardReload(); return; }
         if (refreshFn) { await refreshFn(); live.textContent = 'Updated.'; } else if (formTyped()) {
           // A reload would wipe what a guest typed (e.g. a half-filled RSVP), so don't.
           toast('Finish (or send) the form first, then pull to refresh.'); live.textContent = '';
-        } else { location.reload(); return; }
+        } else { hardReload(); return; }
       } catch { live.textContent = ''; }
       await new Promise((r) => setTimeout(r, still ? 0 : 250));
       busyNow = false;
@@ -302,7 +306,80 @@
     document.addEventListener('touchcancel', () => { if (active) { active = false; y0 = null; reset(); } }, { passive: true });
   }
 
-  window.W = { el, clear, icon, api, fmtTime, fmtDateISO, fmtDay, fmtStamp, paragraphs, mapsUrl, prettyPhone, coupleNode, toast, copyText, initNav, initReveal, fillChrome, setRefresh };
+  // ---------- hard reload + auto-update ----------
+  // iPhone home-screen apps keep the page alive in memory (and in the back/forward cache), so after a deploy
+  // they kept running the old page until force-closed. location.reload() there can also show a cached copy.
+  // So: reload by navigating to a unique URL (?_r=…, stripped again on load), and check /api/version whenever
+  // the app is opened/resumed.
+  function hardReload() {
+    const u = new URL(location.href);
+    u.searchParams.set('_r', Date.now().toString(36));
+    location.replace(u.pathname + u.search + u.hash);
+  }
+  (function stripReloadParam() {
+    try {
+      const u = new URL(location.href);
+      if (!u.searchParams.has('_r')) return;
+      u.searchParams.delete('_r');
+      history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+    } catch { /* ignore */ }
+  })();
+  function myBuild() {
+    const m = document.querySelector('meta[name="build"]');
+    const v = m ? m.getAttribute('content') : '';
+    return v && !v.includes('{') ? v : '';
+  }
+  async function serverBuild() {
+    try {
+      const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+      const t = ctl ? setTimeout(() => ctl.abort(), 6000) : 0;
+      const r = await fetch('/api/version', { cache: 'no-store', credentials: 'same-origin', signal: ctl ? ctl.signal : undefined });
+      clearTimeout(t);
+      if (!r.ok) return null;
+      const d = await r.json();
+      return d && typeof d.v === 'string' ? d.v : null;
+    } catch { return null; }
+  }
+  // Pages with their own unsaved state (admin) register a check here.
+  let dirtyFn = null;
+  function setDirtyCheck(fn) { dirtyFn = fn; }
+  function isDirty() { try { return !!(dirtyFn && dirtyFn()); } catch { return false; } }
+
+  const CHECK_GAP = 30 * 1000;       // at most one version check per 30s
+  const LOOP_PAUSE = 10 * 60 * 1000; // reloaded for this version but still old → stop for 10 min
+  let lastCheck = 0, checking = false, updateToasted = false;
+  async function checkForUpdate() {
+    const mine = myBuild();
+    if (!mine || checking || document.visibilityState === 'hidden') return;
+    const now = Date.now();
+    if (now - lastCheck < CHECK_GAP) return;
+    lastCheck = now;
+    checking = true;
+    try {
+      const v = await serverBuild();
+      if (!v || v === mine) return;
+      if (isDirty()) {
+        if (!updateToasted) { updateToasted = true; toast('Update available — save, then pull down to refresh'); }
+        return;
+      }
+      if (formTyped()) return; // a guest is mid-form (e.g. RSVP): don't wipe it
+      let g = null;
+      try { g = JSON.parse(localStorage.getItem('wv-reload') || 'null'); } catch { g = null; }
+      if (g && g.v === v && Date.now() - g.at < LOOP_PAUSE) return; // already reloaded for this one: no loop
+      try { localStorage.setItem('wv-reload', JSON.stringify({ v, at: Date.now() })); } catch { /* ignore */ }
+      hardReload();
+    } finally { checking = false; }
+  }
+  function initAutoUpdate() {
+    if (!myBuild()) return;
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+    window.addEventListener('pageshow', (e) => { if (e.persisted) lastCheck = 0; checkForUpdate(); });
+    window.addEventListener('focus', checkForUpdate);
+    setInterval(checkForUpdate, 5 * 60 * 1000);
+  }
+
+  window.W = { el, clear, icon, api, fmtTime, fmtDateISO, fmtDay, fmtStamp, paragraphs, mapsUrl, prettyPhone, coupleNode, toast, copyText, initNav, initReveal, fillChrome, setRefresh, setDirtyCheck, hardReload, checkForUpdate };
   document.addEventListener('DOMContentLoaded', initNav);
   document.addEventListener('DOMContentLoaded', initPullRefresh);
+  document.addEventListener('DOMContentLoaded', initAutoUpdate);
 })();
