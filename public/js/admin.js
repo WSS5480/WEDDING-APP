@@ -660,12 +660,14 @@
       setPrev(out.heroUrl); status.textContent = 'Hero photo updated.'; rm.classList.remove('hidden');
     }, 'btn btn-ghost btn-sm');
     // Cover photo style: Banner (default) / See-through background (saves right away)
-    let hTimer = null;
+    let hTimer = null, hPending = {};
     const saveHero = (fields) => {
       clearTimeout(hTimer);
+      Object.assign(hPending, fields); // merge, so a quick style tap + slider drag doesn't drop the style
       hTimer = setTimeout(async () => {
+        const send = hPending; hPending = {};
         try {
-          const out = await aapi('/api/admin/content', { method: 'PUT', json: fields });
+          const out = await aapi('/api/admin/content', { method: 'PUT', json: send });
           if (out && out.content) { c.heroStyle = out.content.heroStyle; c.heroBgOpacity = out.content.heroBgOpacity; }
           status.textContent = 'Saved.';
         } catch (e) { status.textContent = e.message; }
@@ -787,11 +789,13 @@
     const wstatus = el('div', { class: 'small muted', role: 'status' });
     const wpct = el('output', { class: 'wm-pct' }, Math.round(wm.opacity * 100) + '%');
     const slider = el('input', { type: 'range', min: 3, max: 30, step: 1, value: Math.round(wm.opacity * 100), 'aria-label': 'Watermark strength', class: 'range' });
-    let wTimer = null;
+    let wTimer = null, wPending = {};
     const saveWm = (fields) => {
       clearTimeout(wTimer);
+      Object.assign(wPending, fields); // merge, so style + strength changed quickly both save
       wTimer = setTimeout(async () => {
-        try { await aapi('/api/admin/content', { method: 'PUT', json: fields }); wstatus.textContent = 'Saved.'; } catch (e) { wstatus.textContent = e.message; }
+        const send = wPending; wPending = {};
+        try { await aapi('/api/admin/content', { method: 'PUT', json: send }); wstatus.textContent = 'Saved.'; } catch (e) { wstatus.textContent = e.message; }
       }, 350);
     };
     slider.addEventListener('input', () => { wm.opacity = Number(slider.value) / 100; wpct.textContent = slider.value + '%'; drawW(); saveWm({ watermarkOpacity: wm.opacity }); });
