@@ -12,6 +12,7 @@ const theme = require('./lib/theme');
 const palettes = require('./lib/palettes');
 const importer = require('./lib/importer');
 const florals = require('./lib/florals');
+const qr = require('./lib/qr');
 
 const PORT = process.env.PORT || 3000;
 const DEFAULT_PIN = '2026';
@@ -167,6 +168,15 @@ function readHtml(name) {
   }
   return htmlCache[name];
 }
+// The RSVP text-consent wording. ONE source: the RSVP form and the public /sms-signup page both render this,
+// so what carriers review is always exactly what guests tick. `couple` must already be HTML-escaped.
+function smsConsentHtml(couple) {
+  return `<strong>Text me wedding updates</strong>I agree to receive text updates about this wedding from ${couple} ` +
+    '(event updates and reminders; message frequency varies, about 1–10 per month). Msg &amp; data rates may apply. ' +
+    'Reply STOP to opt out, HELP for help. Not required to RSVP. See <a href="/terms" target="_blank" rel="noopener">SMS Terms</a> ' +
+    'and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.';
+}
+
 async function sendPage(req, res, file, suffix) {
   const c = await db.getContent();
   const couple = coupleName(c);
@@ -188,6 +198,10 @@ async function sendPage(req, res, file, suffix) {
     COUPLE: U.escHtml(couple),
     SITE_TITLE: U.escHtml(c.siteTitle || couple),
     SITE_URL: U.escHtml(base),
+    SMS_CONSENT: smsConsentHtml(U.escHtml(couple)),
+    OPTIN_MSG: U.escHtml(sms.optInMessage(couple)),
+    RSVP_URL: U.escHtml(base + '/rsvp?src=qr'),
+    RSVP_SHORT: U.escHtml((base + '/rsvp').replace(/^https?:\/\//, '')),
     CONTACT: c.contactEmail ? `<a href="mailto:${U.escHtml(c.contactEmail)}">${U.escHtml(c.contactEmail)}</a>` : 'the couple through the RSVP page',
     // Wedding colors: only strict #RRGGBB values reach this (lib/theme.js), so the style block can't be injected into.
     THEME: `<style id="theme">${theme.themeCss(c.colors)}</style>`,
@@ -198,11 +212,36 @@ async function sendPage(req, res, file, suffix) {
   res.set('Cache-Control', 'no-cache').type('html').send(html);
 }
 
-app.get('/', wrap((req, res) => sendPage(req, res, 'index.html')));
-app.get('/rsvp', wrap((req, res) => sendPage(req, res, 'rsvp.html', 'RSVP')));
-app.get('/photos', wrap((req, res) => sendPage(req, res, 'photos.html', 'Photos')));
+// ---------- QR code targets + scan counting ----------
+// Admin → QR Code makes a code for one of these pages; the link carries ?src=qr so a scan can be counted.
+const QR_TARGETS = { rsvp: { path: '/rsvp', label: 'RSVP & texts' }, home: { path: '/', label: 'Home page' }, photos: { path: '/photos', label: 'Photo album' } };
+function qrTarget(v) { return Object.prototype.hasOwnProperty.call(QR_TARGETS, v) ? v : 'rsvp'; }
+function qrLink(req, target) { return baseUrl(req) + QR_TARGETS[target].path + (QR_TARGETS[target].path.includes('?') ? '&' : '?') + 'src=qr'; }
+function shortLink(req, target) { return (baseUrl(req) + QR_TARGETS[target].path).replace(/^https?:\/\//, '').replace(/\/$/, ''); }
+// Counted once per phone per 6 hours (cookie), and never on the site's own reloads (?_r=, see common.js).
+const QR_COOKIE = 'qrseen';
+function countQrScan(target) {
+  return wrap(async (req, res, next) => {
+    if (req.query.src === 'qr' && !req.query._r && !parseCookies(req)[QR_COOKIE]) {
+      res.append('Set-Cookie', `${QR_COOKIE}=1; Max-Age=${6 * 3600}; Path=/; SameSite=Lax; HttpOnly${req.secure ? '; Secure' : ''}`);
+      try {
+        const c = await db.getContent();
+        const tz = U.isValidTz(c.timezone) ? c.timezone : 'America/Chicago';
+        const day = new Date().toLocaleDateString('en-CA', { timeZone: tz }); // YYYY-MM-DD in the wedding's time zone
+        await db.q(`INSERT INTO qr_scans(day, target, n) VALUES ($1, $2, 1)
+                    ON CONFLICT (day, target) DO UPDATE SET n = qr_scans.n + 1`, [day, target]);
+      } catch (e) { console.error('[qr] count failed', e.message); } // never block the page
+    }
+    next();
+  });
+}
+
+app.get('/', countQrScan('home'), wrap((req, res) => sendPage(req, res, 'index.html')));
+app.get('/rsvp', countQrScan('rsvp'), wrap((req, res) => sendPage(req, res, 'rsvp.html', 'RSVP')));
+app.get('/photos', countQrScan('photos'), wrap((req, res) => sendPage(req, res, 'photos.html', 'Photos')));
 app.get('/privacy', wrap((req, res) => sendPage(req, res, 'privacy.html', 'Privacy Policy')));
 app.get('/terms', wrap((req, res) => sendPage(req, res, 'terms.html', 'SMS Terms')));
+app.get('/sms-signup', wrap((req, res) => sendPage(req, res, 'sms-signup.html', 'Text updates')));
 app.get('/admin', (req, res) => {
   res.set('Cache-Control', 'no-store').type('html').send(readHtml('admin.html').replace('{{BUILD}}', BUILD));
 });
@@ -378,6 +417,19 @@ function validateRsvp(body, c, { admin = false } = {}) {
   };
 }
 
+// Opt-in confirmation text (carriers/Twilio require one): only when opt-in is newly on — a new RSVP with the
+// box ticked, the box going from off to on, or a new phone number while on. Unchanged saves never resend.
+// Runs after the response; sms.sendOptInConfirmation never throws and skips STOP'd numbers / no Twilio.
+function newlyOptedIn(prev, next) {
+  if (!next.sms_opt_in || !next.phone) return false;
+  return !prev || !prev.sms_opt_in || prev.phone !== next.phone;
+}
+function maybeConfirmOptIn(prev, next, c) {
+  if (!newlyOptedIn(prev, next)) return;
+  sms.sendOptInConfirmation({ rsvpId: next.id, name: next.name, phone: next.phone, couple: coupleName(c) })
+    .catch((e) => console.error('[sms] opt-in confirmation', e.message));
+}
+
 app.post('/api/rsvp', wrap(async (req, res) => {
   if (!rsvpLimiter(ip(req))) return bad(res, 'Too many submissions — please try again in a few minutes.', 429);
   const c = await db.getContent();
@@ -404,18 +456,23 @@ app.post('/api/rsvp', wrap(async (req, res) => {
   }
   const vals = [d.name, d.phone, d.email, d.attending, d.party_size, d.guest_names, d.meal, d.dietary, d.song, d.message, d.sms_opt_in];
   let row;
+  let prev = null; // the row's opt-in + phone before this save (null = new RSVP)
   try {
     if (target) {
       const r = await db.q(
-        `UPDATE rsvps SET name=$1, phone=$2, email=$3, attending=$4, party_size=$5, guest_names=$6, meal=$7,
+        `WITH old AS (SELECT id, sms_opt_in, phone FROM rsvps WHERE id=$12 FOR UPDATE)
+         UPDATE rsvps r SET name=$1, phone=$2, email=$3, attending=$4, party_size=$5, guest_names=$6, meal=$7,
            dietary=$8, song=$9, message=$10, sms_opt_in=$11, updated_at=now()
-         WHERE id=$12 RETURNING ${RSVP_FIELDS}`, [...vals, target.id]);
+           FROM old WHERE r.id=old.id
+         RETURNING ${RSVP_FIELDS.split(', ').map((f) => 'r.' + f).join(', ')}, r.id, old.sms_opt_in AS old_opt_in, old.phone AS old_phone`,
+        [...vals, target.id]);
       row = r.rows[0];
+      prev = { sms_opt_in: row.old_opt_in, phone: row.old_phone };
     } else {
       const token = crypto.randomBytes(18).toString('base64url');
       const r = await db.q(
         `INSERT INTO rsvps(name, phone, email, attending, party_size, guest_names, meal, dietary, song, message, sms_opt_in, edit_token)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING ${RSVP_FIELDS}`, [...vals, token]);
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING ${RSVP_FIELDS}, id`, [...vals, token]);
       row = r.rows[0];
     }
   } catch (e) {
@@ -425,6 +482,7 @@ app.post('/api/rsvp', wrap(async (req, res) => {
   // Opting in again on the site clears a previous STOP.
   if (d.sms_opt_in && d.phone) await db.q(`DELETE FROM sms_optouts WHERE phone=$1`, [d.phone]);
   res.json({ ok: true, updated: !!target, rsvp: rsvpOut(row) });
+  maybeConfirmOptIn(prev, { id: row.id, name: d.name, phone: d.phone, sms_opt_in: d.sms_opt_in }, c);
 }));
 
 app.get('/api/rsvp/:token', wrap(async (req, res) => {
@@ -575,7 +633,8 @@ app.get('/api/admin/summary', wrap(async (req, res) => {
          AND NOT EXISTS (SELECT 1 FROM sms_optouts o WHERE o.phone=r.phone))::int AS opt_ins,
       (SELECT count(*) FROM photos WHERE kind='album')::int AS photos,
       (SELECT count(*) FROM photos WHERE kind='album' AND NOT approved)::int AS photos_pending,
-      (SELECT count(*) FROM updates)::int AS updates`);
+      (SELECT count(*) FROM updates)::int AS updates,
+      (SELECT coalesce(sum(n),0) FROM qr_scans)::int AS qr_scans`);
   const at = weddingAt(c);
   res.json({
     ...r.rows[0],
@@ -609,6 +668,7 @@ app.post('/api/admin/rsvps', wrap(async (req, res) => {
       [d.name, d.phone, d.email, d.attending, d.party_size, d.guest_names, d.meal, d.dietary, d.song, d.message, d.sms_opt_in,
         crypto.randomBytes(18).toString('base64url')]);
     res.json({ ok: true, id: r.rows[0].id });
+    maybeConfirmOptIn(null, { id: r.rows[0].id, name: d.name, phone: d.phone, sms_opt_in: d.sms_opt_in }, c);
   } catch (e) {
     if (e.code === '23505') return bad(res, 'Another guest already has that phone number.', 409);
     throw e;
@@ -622,12 +682,16 @@ app.put('/api/admin/rsvps/:id', wrap(async (req, res) => {
   const d = v.data;
   try {
     const r = await db.q(
-      `UPDATE rsvps SET name=$1, phone=$2, email=$3, attending=$4, party_size=$5, guest_names=$6, meal=$7,
-         dietary=$8, song=$9, message=$10, sms_opt_in=$11, updated_at=now() WHERE id=$12 RETURNING id`,
+      `WITH old AS (SELECT id, sms_opt_in, phone FROM rsvps WHERE id=$12 FOR UPDATE)
+       UPDATE rsvps r SET name=$1, phone=$2, email=$3, attending=$4, party_size=$5, guest_names=$6, meal=$7,
+         dietary=$8, song=$9, message=$10, sms_opt_in=$11, updated_at=now()
+         FROM old WHERE r.id=old.id RETURNING r.id, old.sms_opt_in AS old_opt_in, old.phone AS old_phone`,
       [d.name, d.phone, d.email, d.attending, d.party_size, d.guest_names, d.meal, d.dietary, d.song, d.message, d.sms_opt_in,
         parseInt(req.params.id, 10)]);
     if (!r.rows.length) return bad(res, 'Guest not found.', 404);
     res.json({ ok: true });
+    const o = r.rows[0];
+    maybeConfirmOptIn({ sms_opt_in: o.old_opt_in, phone: o.old_phone }, { id: o.id, name: d.name, phone: d.phone, sms_opt_in: d.sms_opt_in }, c);
   } catch (e) {
     if (e.code === '23505') return bad(res, 'Another guest already has that phone number.', 409);
     throw e;
@@ -1112,6 +1176,115 @@ app.post('/api/admin/import/run', wrap(async (req, res) => {
   if (importer.isRunning()) return bad(res, 'An import is already running.', 409);
   importer.runImport(IMPORT_FILE, importCtx).catch((e) => console.error('[import]', e));
   res.json({ ok: true });
+}));
+
+// Public QR images — RSVP target only, no monogram (for invitations and the Twilio campaign form).
+// Cached in memory per link + color; browsers/CDNs may keep them 1 hour.
+const publicQrCache = new Map();
+async function publicQr(req, kind) {
+  const c = await db.getContent();
+  const o = { text: qrLink(req, 'rsvp'), colors: c.colors, initials: null };
+  const key = kind + '|' + o.text + '|' + qr.moduleColor(c.colors);
+  if (!publicQrCache.has(key)) {
+    if (publicQrCache.size > 20) publicQrCache.clear();
+    publicQrCache.set(key, kind === 'png' ? await qr.png(o, 1200) : '<?xml version="1.0" encoding="UTF-8"?>\n' + qr.svg(o));
+  }
+  return publicQrCache.get(key);
+}
+app.get('/qr.png', wrap(async (req, res) => {
+  res.set('Cache-Control', 'public, max-age=3600').type('image/png').send(await publicQr(req, 'png'));
+}));
+app.get('/qr.svg', wrap(async (req, res) => {
+  res.set('Cache-Control', 'public, max-age=3600').type('image/svg+xml').send(await publicQr(req, 'svg'));
+}));
+
+// ---------- QR code (admin) ----------
+function qrOpts(req, c) {
+  const target = qrTarget(req.query.target);
+  const mono = req.query.mono === '1';
+  return { target, text: qrLink(req, target), colors: c.colors, initials: mono ? U.initials(c.brideName, c.partnerName) : null };
+}
+app.get('/api/admin/qr', wrap(async (req, res) => {
+  const c = await db.getContent();
+  const targets = Object.keys(QR_TARGETS).map((k) => ({ key: k, label: QR_TARGETS[k].label, url: qrLink(req, k), short: shortLink(req, k) }));
+  const s = await db.q(`SELECT coalesce(sum(n),0)::int AS total FROM qr_scans`);
+  res.set('Cache-Control', 'no-store').json({
+    targets, couple: coupleName(c), initials: U.initials(c.brideName, c.partnerName).join(' & '),
+    color: qr.moduleColor(c.colors), scans: s.rows[0].total,
+  });
+}));
+app.get('/api/admin/qr/scans', wrap(async (req, res) => {
+  const r = await db.q(`SELECT to_char(day, 'YYYY-MM-DD') AS day, target, n FROM qr_scans ORDER BY day DESC, target`);
+  const days = [];
+  r.rows.forEach((x) => {
+    let d = days[days.length - 1];
+    if (!d || d.day !== x.day) { d = { day: x.day, total: 0, byTarget: {} }; days.push(d); }
+    d.total += x.n;
+    d.byTarget[x.target] = x.n;
+  });
+  res.set('Cache-Control', 'no-store').json({ total: days.reduce((a, d) => a + d.total, 0), days, labels: Object.fromEntries(Object.keys(QR_TARGETS).map((k) => [k, QR_TARGETS[k].label])) });
+}));
+function qrFileName(c, target, ext) {
+  const base = (coupleName(c).replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'wedding').slice(0, 40);
+  return `${base}-qr-${target}.${ext}`;
+}
+app.get('/api/admin/qr.svg', wrap(async (req, res) => {
+  const c = await db.getContent();
+  const o = qrOpts(req, c);
+  if (req.query.download === '1') res.attachment(qrFileName(c, o.target, 'svg'));
+  res.set('Cache-Control', 'no-store').type('image/svg+xml').send('<?xml version="1.0" encoding="UTF-8"?>\n' + qr.svg(o));
+}));
+app.get('/api/admin/qr.png', wrap(async (req, res) => {
+  const c = await db.getContent();
+  const o = qrOpts(req, c);
+  if (req.query.download === '1') res.attachment(qrFileName(c, o.target, 'png'));
+  res.set('Cache-Control', 'no-store').type('image/png').send(await qr.png(o, 1200));
+}));
+
+// Printable table-card sign (admin-only page). Layouts: 5x7 (one card), 4x6 (one card), 4up (four on Letter).
+const SIGN_LAYOUTS = ['5x7', '4x6', '4up'];
+const SIGN_CAPTION = {
+  rsvp: 'Scan to RSVP & get wedding updates by text',
+  home: 'Scan to visit our wedding website',
+  photos: 'Scan to share your photos with us',
+};
+app.get('/admin/qr-sign', wrap(async (req, res) => {
+  if (!(await isAdmin(req))) return res.redirect(302, '/admin#qr');
+  const c = await db.getContent();
+  const o = qrOpts(req, c);
+  const layout = SIGN_LAYOUTS.includes(req.query.layout) ? req.query.layout : '5x7';
+  const couple = coupleName(c);
+  const at = weddingAt(c);
+  const dateText = at ? new Date(at).toLocaleDateString('en-US', { timeZone: c.timezone || 'America/Chicago', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : '';
+  const qs = `target=${o.target}${req.query.mono === '1' ? '&mono=1' : ''}`;
+  const consent = o.target === 'rsvp'
+    ? `<p class="qs-consent">By opting in on the RSVP page you agree to receive wedding update texts from ${U.escHtml(couple)}. Msg frequency varies (about 1–10/month). Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help.</p>`
+    : '';
+  const card = `<article class="qs-card">
+  <div class="qs-fl tl" aria-hidden="true"></div><div class="qs-fl tr" aria-hidden="true"></div>
+  <div class="qs-inner">
+    <div class="qs-eyebrow">${o.target === 'photos' ? 'Share the moment' : 'Please scan'}</div>
+    <h1 class="qs-names">${U.escHtml(couple)}</h1>
+    ${dateText ? `<div class="qs-when">${U.escHtml(dateText)}${c.city ? ' · ' + U.escHtml(c.city) : ''}</div>` : ''}
+    <div class="qs-rule" aria-hidden="true"></div>
+    <img class="qs-code" src="/api/admin/qr.svg?${qs}" alt="QR code linking to ${U.escHtml(shortLink(req, o.target))}">
+    <p class="qs-cta">${SIGN_CAPTION[o.target]}</p>
+    <p class="qs-short">${U.escHtml(shortLink(req, o.target))}</p>
+    ${consent}
+  </div>
+</article>`;
+  const vars = {
+    TITLE: U.escHtml(`${couple} · QR sign`),
+    THEME: `<style id="theme">${theme.themeCss(c.colors)}</style>`,
+    LAYOUT: layout,
+    PAGE: { '5x7': '@page { size: 5in 7in; margin: 0; }', '4x6': '@page { size: 4in 6in; margin: 0; }', '4up': '@page { size: letter portrait; margin: 0; }' }[layout],
+    CARDS: layout === '4up' ? card.repeat(4) : card,
+    LAYOUTS: SIGN_LAYOUTS.map((l) => `<a href="/admin/qr-sign?${qs}&amp;layout=${l}"${l === layout ? ' aria-current="page"' : ''}>${{ '5x7': '5×7 card', '4x6': '4×6 card', '4up': '4 per Letter page' }[l]}</a>`).join(''),
+    HINT: { '5x7': 'Print at 100% (no “fit to page”) on 5×7 card stock — or on Letter paper and trim along the frame.', '4x6': 'Print at 100% on 4×6 photo paper or card stock.', '4up': 'Print at 100% on Letter paper, then cut along the light lines — four 4×5¼ in cards.' }[layout],
+    BUILD,
+  };
+  const html = readHtml('qr-sign.html').replace(/{{([A-Z_]+)}}/g, (m, k) => (k in vars ? vars[k] : m));
+  res.set('Cache-Control', 'no-store').type('html').send(html);
 }));
 
 app.get('/api/admin/settings', wrap(async (req, res) => {

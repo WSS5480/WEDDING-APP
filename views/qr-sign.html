@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>{{TITLE}}</title>
+<meta name="build" content="{{BUILD}}">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/cormorant-garamond-latin-300-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/style.css?v=16">
+<link rel="stylesheet" href="/css/qr-sign.css?v=16">
+{{THEME}}
+<style>{{PAGE}}</style>
+</head>
+<body class="qs-body layout-{{LAYOUT}}">
+<div class="qs-bar">
+  <div class="qs-bar-row">
+    <a class="qs-back" href="/admin#qr">← Admin</a>
+    <button type="button" class="btn btn-sm" id="qs-print">Print</button>
+  </div>
+  <nav class="qs-layouts" aria-label="Sign size">{{LAYOUTS}}</nav>
+  <p class="qs-hint">{{HINT}}</p>
+</div>
+<main class="qs-sheet">
+{{CARDS}}
+</main>
+<script src="/js/florals.js?v=16" defer></script>
+<script src="/js/qr-sign.js?v=16" defer></script>
+</body>
+</html>

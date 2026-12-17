@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
 
   const TABS = [
-    ['dash', 'Dashboard'], ['guests', 'Guests'], ['updates', 'Updates & Texts'], ['content', 'Site Content'],
+    ['dash', 'Dashboard'], ['guests', 'Guests'], ['updates', 'Updates & Texts'], ['qr', 'QR Code'], ['content', 'Site Content'],
     ['party', 'Wedding Party'], ['registry', 'Registry'], ['photos', 'Photos'], ['settings', 'Settings'],
   ];
   const TZS = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles',
@@ -198,7 +198,7 @@
     const v = clear(view());
     v.append(loading());
     window.scrollTo(0, 0);
-    return ({ dash: renderDash, guests: renderGuests, updates: renderUpdates, content: renderContent, party: renderParty, registry: renderRegistry, photos: renderPhotos, settings: renderSettings })[tab]()
+    return ({ dash: renderDash, guests: renderGuests, updates: renderUpdates, qr: renderQr, content: renderContent, party: renderParty, registry: renderRegistry, photos: renderPhotos, settings: renderSettings })[tab]()
       .catch((e) => { clear(view()).append(errBox(e.message)); });
   }
 
@@ -239,7 +239,8 @@
       tile('Not attending', s.declined, 'Regretfully declined', () => drillGuests('Not attending', (r) => !r.attending)),
       tile('Text opt-ins', s.opt_ins, s.texting ? 'Texting connected' : 'Texting not connected', () => drillGuests('Text opt-ins', (r) => r.smsOptIn && r.phone && !r.optedOut)),
       tile('Photos', s.photos, s.photos_pending ? `${s.photos_pending} hidden or waiting` : 'In the album', () => drill('Photos', (b) => photosList(b, 'all'))),
-      tile('Updates posted', s.updates, 'News on the site', () => drill('Updates posted', (b) => updatesList(b)))));
+      tile('Updates posted', s.updates, 'News on the site', () => drill('Updates posted', (b) => updatesList(b))),
+      tile('QR scans', s.qr_scans, 'Guests who scanned your QR code', () => drill('QR scans', (b) => qrScansList(b)))));
 
     v.append(el('div', { class: 'quick' },
       btn('Post an update', () => go('updates'), 'btn'),
@@ -1433,6 +1434,68 @@
   }
 
   // ---------- settings ----------
+  // ---------- QR code ----------
+  async function qrScansList(b) {
+    b.append(loading());
+    const d = await aapi('/api/admin/qr/scans');
+    clear(b);
+    b.append(el('div', { class: 'count-line' }, `${d.total} scan${d.total === 1 ? '' : 's'} in all`),
+      el('p', { class: 'muted small' }, 'Each phone counts once per 6 hours. Days are in the wedding\'s time zone.'));
+    if (!d.days.length) { b.append(el('div', { class: 'empty-state' }, 'No scans yet. Print the sign or put the code on your invitations.')); return; }
+    const list = el('div', { class: 'qr-days' });
+    d.days.forEach((day) => list.append(el('div', { class: 'qr-day' },
+      el('div', { class: 'qr-day-top' }, el('span', { class: 'qr-day-d' }, W.fmtDay(day.day, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })),
+        el('span', { class: 'qr-day-n' }, String(day.total))),
+      el('div', { class: 'qr-day-sub' }, Object.keys(day.byTarget).map((k) => `${d.labels[k] || k}: ${day.byTarget[k]}`).join(' · ')))));
+    b.append(list);
+  }
+
+  async function renderQr() {
+    const d = await aapi('/api/admin/qr');
+    const v = clear(view());
+    v.append(head('QR Code'));
+    const st = { target: localStorage.getItem('qr-target') || 'rsvp', mono: localStorage.getItem('qr-mono') !== '0' };
+    if (!d.targets.some((t) => t.key === st.target)) st.target = 'rsvp';
+    const qs = () => `target=${st.target}${st.mono ? '&mono=1' : ''}`;
+    const cur = () => d.targets.find((t) => t.key === st.target);
+
+    const img = el('img', { class: 'qr-img', alt: 'QR code', width: '320', height: '320' });
+    const linkTxt = el('span', { class: 'code' });
+    const dlPng = el('a', { class: 'btn btn-sm' }, 'Download PNG');
+    const dlSvg = el('a', { class: 'btn btn-ghost btn-sm' }, 'Download SVG');
+    const sign = el('a', { class: 'btn btn-sm', target: '_blank', rel: 'noopener' }, 'Print sign');
+    const sign4 = el('a', { class: 'btn btn-ghost btn-sm', target: '_blank', rel: 'noopener' }, 'Print 4 per page');
+    function draw() {
+      img.src = '/api/admin/qr.svg?' + qs();
+      img.alt = 'QR code for ' + cur().short;
+      linkTxt.textContent = cur().url;
+      dlPng.href = '/api/admin/qr.png?' + qs() + '&download=1';
+      dlSvg.href = '/api/admin/qr.svg?' + qs() + '&download=1';
+      sign.href = '/admin/qr-sign?' + qs() + '&layout=5x7';
+      sign4.href = '/admin/qr-sign?' + qs() + '&layout=4up';
+      opts.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.k === st.target)));
+    }
+    const opts = el('div', { class: 'qr-targets', role: 'group', 'aria-label': 'Where the code goes' });
+    const hints = { rsvp: 'Guests RSVP and can tick the box for text updates', home: 'The main wedding page', photos: 'Guests add their photos to the album' };
+    d.targets.forEach((t) => opts.append(el('button', { type: 'button', class: 'qr-target', 'data-k': t.key, onclick: () => { st.target = t.key; localStorage.setItem('qr-target', t.key); draw(); } },
+      el('b', null, t.key === 'rsvp' ? 'RSVP & texts' : t.label), el('span', null, hints[t.key] || ''))));
+
+    v.append(panel('Where the code goes', 'Guests scan it with their phone camera. RSVP & texts is best for invitations and table signs.', opts,
+      el('div', { style: 'margin-top:14px' }, toggle('Monogram in the middle', d.initials ? `Your initials (${d.initials}) in a small circle — the code still scans.` : 'Your initials in a small circle.', st.mono,
+        (on) => { st.mono = on; localStorage.setItem('qr-mono', on ? '1' : '0'); draw(); }))));
+
+    v.append(panel('Your QR code', d.color === '#000000' ? 'Drawn in black — your main wedding color is too light to scan reliably.' : 'Drawn in your main wedding color.',
+      el('div', { class: 'qr-preview' }, img),
+      el('div', { class: 'copyrow' }, linkTxt, btn('Copy link', async () => toast((await W.copyText(cur().url)) ? 'Copied' : 'Copy failed'), 'btn-link')),
+      el('div', { class: 'qr-acts' }, dlPng, dlSvg, sign, sign4),
+      el('p', { class: 'muted small', style: 'margin-top:10px' }, 'The sign is a 5×7 table card in your colors (with your flowers, if chosen). It also has 4×6 and 4-per-Letter-page sizes.')));
+
+    v.append(panel('Scans', null, el('div', { class: 'tiles' },
+      el('button', { type: 'button', class: 'tile', onclick: () => drill('QR scans', (b) => qrScansList(b)) },
+        el('div', { class: 'k' }, 'QR scans'), el('div', { class: 'v' }, String(d.scans)), el('div', { class: 's' }, 'Tap to see by day')))));
+    draw();
+  }
+
   async function renderSettings() {
     const s = await aapi('/api/admin/settings');
     const v = clear(view());

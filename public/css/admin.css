@@ -324,3 +324,21 @@ html, body { overscroll-behavior-y: contain; }
   .flp.motion .fl-corner.tl { animation: fl-sway-tl 9s ease-in-out infinite alternate; transform-origin: 0 0; }
   .flp.motion .fl-corner.br { animation: fl-sway-br 10s ease-in-out infinite alternate; }
 }
+
+/* QR Code tab */
+.qr-targets { display: grid; grid-template-columns: 1fr; gap: 8px; }
+@media (min-width: 720px) { .qr-targets { grid-template-columns: repeat(3, 1fr); } }
+.qr-target { text-align: left; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; font: inherit; color: inherit; min-height: 44px; }
+.qr-target b { display: block; font-weight: 500; color: var(--sage-dark); }
+.qr-target span { display: block; font-size: 13px; color: var(--muted); line-height: 1.4; margin-top: 2px; }
+.qr-target[aria-pressed="true"] { border-color: var(--sage); box-shadow: 0 0 0 2px var(--sage) inset; background: var(--sage-soft); }
+.qr-preview { display: flex; justify-content: center; margin: 4px 0 14px; }
+.qr-img { width: min(320px, 100%); height: auto; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.qr-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.qr-acts .btn { text-decoration: none; }
+.qr-days { display: grid; gap: 8px; }
+.qr-day { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.qr-day-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.qr-day-d { font-weight: 400; }
+.qr-day-n { font-size: 20px; color: var(--sage-dark); font-variant-numeric: tabular-nums; }
+.qr-day-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }

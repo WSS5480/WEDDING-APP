@@ -1,0 +1,74 @@
+/* Printable QR table-card sign (/admin/qr-sign). Every size inside a card is in container units (cqw/cqh),
+   so the same card scales from a phone screen to 5×7, 4×6 or a quarter of a Letter page. */
+.qs-body { background: #E9E6E0; margin: 0; padding: 12px 12px 32px; overflow-x: hidden; line-height: 1.4; }
+
+.qs-bar { max-width: 640px; margin: 0 auto 14px; font-size: 15px; }
+.qs-bar-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.qs-back { color: var(--sage-dark); text-decoration: none; }
+.qs-layouts { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.qs-layouts a { padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink); text-decoration: none; font-size: 14px; }
+.qs-layouts a[aria-current] { background: var(--sage); border-color: var(--sage); color: var(--on-primary); }
+.qs-hint { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+
+/* The printed sheet. Screen: as wide as fits; print: exact inches. */
+.qs-sheet { margin: 0 auto; box-shadow: 0 6px 24px rgba(0, 0, 0, .12); background: var(--paper); }
+.layout-5x7 .qs-sheet { width: min(5in, 100%); aspect-ratio: 5 / 7; }
+.layout-4x6 .qs-sheet { width: min(4in, 100%); aspect-ratio: 4 / 6; }
+.layout-4up .qs-sheet { width: min(8.5in, 100%); aspect-ratio: 8.5 / 11; padding: 2.941%; box-sizing: border-box;
+  display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.layout-4up .qs-card { outline: 1px dashed #D6D0C6; outline-offset: -0.5px; } /* cut lines */
+
+.qs-card {
+  container-type: size; position: relative; overflow: hidden; width: 100%; height: 100%; box-sizing: border-box;
+  background: var(--paper); color: var(--ink); text-align: center;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+/* Double frame in the accent color. */
+.qs-card::before, .qs-card::after { content: ""; position: absolute; pointer-events: none; z-index: 2; }
+.qs-card::before { inset: 3.4cqw; border: max(1px, .35cqw) solid var(--gold); }
+.qs-card::after { inset: 4.6cqw; border: max(.5px, .12cqw) solid var(--gold); opacity: .8; }
+
+.qs-inner {
+  position: absolute; inset: 7cqw 8cqw; z-index: 1;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.qs-eyebrow { font-family: var(--sans); font-weight: 400; font-size: 2.9cqw; letter-spacing: .32em; text-transform: uppercase; color: var(--gold-ink); margin-left: .32em; }
+.qs-names {
+  font-family: var(--serif); font-weight: 300; font-size: 10.5cqw; line-height: 1.02; color: var(--sage-dark);
+  margin: 1.6cqh 0 1cqh; letter-spacing: .01em; overflow-wrap: anywhere;
+}
+.qs-when { font-family: var(--sans); font-size: 3.1cqw; letter-spacing: .06em; color: var(--muted); }
+.qs-rule { width: 16cqw; height: 0; border-top: max(.5px, .25cqw) solid var(--gold); margin: 2.4cqh auto; position: relative; }
+.qs-rule::after { content: ""; position: absolute; left: 50%; top: 0; width: 1.6cqw; height: 1.6cqw; background: var(--paper);
+  border: max(.5px, .25cqw) solid var(--gold); transform: translate(-50%, -50%) rotate(45deg); }
+.qs-code { width: min(54cqw, 40cqh); height: auto; aspect-ratio: 1; display: block; margin: 0 auto; border-radius: 1.2cqw; }
+.qs-cta { font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 5cqw; line-height: 1.15; color: var(--sage-dark); margin: 2cqh 0 .6cqh; text-wrap: balance; }
+.qs-short { font-family: var(--sans); font-weight: 400; font-size: 3.2cqw; letter-spacing: .03em; color: var(--ink); margin: 0; overflow-wrap: anywhere; }
+.qs-consent { font-family: var(--sans); font-weight: 400; font-size: 2.25cqw; line-height: 1.4; color: var(--muted); margin: 2.2cqh 0 0; max-width: 80cqw; }
+
+/* Flowers (if chosen in Site Content → Flowers): top corners, behind the text. */
+.qs-fl { position: absolute; top: 0; width: 30cqw; z-index: 0; pointer-events: none; opacity: var(--fl-op, .85); }
+.qs-fl.tl { left: 0; }
+.qs-fl.tr { right: 0; transform: scaleX(-1); }
+.qs-fl .fl { position: static; display: block; width: 100%; height: auto; max-width: none; animation: none !important; transform: none; }
+.qs-card.has-fl .qs-inner { inset: 9cqw 8cqw 7cqw; }
+
+@media print {
+  html, body.qs-body { background: none; padding: 0; margin: 0; }
+  .qs-bar { display: none; }
+  .qs-sheet { box-shadow: none; margin: 0; page-break-inside: avoid; break-inside: avoid; }
+  .layout-5x7 .qs-sheet { width: 5in; height: 7in; aspect-ratio: auto; }
+  .layout-4x6 .qs-sheet { width: 4in; height: 6in; aspect-ratio: auto; }
+  .layout-4up .qs-sheet { width: 8.5in; height: 11in; aspect-ratio: auto; padding: .25in; }
+}
+
+/* Public /sms-signup page (how the text sign-up works — linked from /terms, used for the Twilio campaign). */
+.ss-qr { margin: 0 auto 8px; text-align: center; }
+.ss-qr img { width: min(240px, 70vw); height: auto; margin: 0 auto; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.ss-qr figcaption { margin-top: 10px; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.ss-steps { padding-left: 1.4em; }
+.ss-steps > li { margin-bottom: 14px; overflow-wrap: anywhere; }
+.ss-consent { margin: 10px 0 4px; }
+.ss-consent .check { cursor: default; }
+.ss-consent input:disabled { opacity: 1; }
+.ss-msg { margin: 10px 0; padding: 12px 14px; border-left: 3px solid var(--gold); background: var(--ivory); border-radius: 0 10px 10px 0; font-size: 15px; line-height: 1.5; font-style: normal; }

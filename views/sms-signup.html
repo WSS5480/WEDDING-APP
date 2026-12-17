@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{HEAD}}
+<link rel="stylesheet" href="/css/qr-sign.css?v=16">
+</head>
+<body>
+{{NAV}}
+<main id="main">
+  <div class="page-head">
+    <div class="label">Text messages</div>
+    <h1>How to get wedding text updates</h1>
+    <p>Guests of {{COUPLE}} can choose to get texts about the wedding. Here is exactly how signing up works.</p>
+  </div>
+  <section class="section legal-page">
+    <div class="narrow card prose ss">
+      <figure class="ss-qr">
+        <img src="/qr.png" width="240" height="240" alt="QR code that opens the RSVP page at {{RSVP_SHORT}}">
+        <figcaption>Scan to RSVP &amp; get wedding updates by text<br><a href="{{RSVP_URL}}">{{RSVP_SHORT}}</a></figcaption>
+      </figure>
+
+      <h2>Sign-up steps</h2>
+      <ol class="ss-steps">
+        <li>Scan the QR code on the invitation or table sign, or open the link: <a href="{{RSVP_URL}}">{{RSVP_SHORT}}</a>.</li>
+        <li>Fill in your name and mobile number on the RSVP form.</li>
+        <li>Check the &ldquo;Text me wedding updates&rdquo; box. It is <strong>unchecked by default</strong> and not required to RSVP. It reads exactly:
+          <div class="ss-consent" aria-label="The consent checkbox as it appears on the RSVP form">
+            <label class="check">
+              <input type="checkbox" disabled aria-label="Text me wedding updates (example, unchecked)">
+              <span>{{SMS_CONSENT}}</span>
+            </label>
+          </div>
+        </li>
+        <li>Submit the RSVP.</li>
+        <li>You&rsquo;ll receive one confirmation text:
+          <blockquote class="ss-msg">{{OPTIN_MSG}}</blockquote>
+          Reply <strong>STOP</strong> at any time to opt out, or <strong>HELP</strong> for help.</li>
+      </ol>
+
+      <h2>More information</h2>
+      <p>Message frequency varies (about 1&ndash;10 per month). Msg &amp; data rates may apply. Only guests who check the box are texted. See the <a href="/terms">SMS Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
+    </div>
+  </section>
+</main>
+{{FOOTER}}
+<script src="/js/florals.js?v=16" defer></script>
+<script src="/js/common.js?v=16" defer></script>
+<script src="/js/legal.js?v=16" defer></script>
+</body>
+</html>
