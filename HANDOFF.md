@@ -62,6 +62,8 @@ Wedding website for **Arlene** (the bride). Owner/requester: **Steve**. Update t
 - 2026-12-16 — Twilio is the text sender (Steve reopened his Twilio account); manual group-text fallback stays for when it's unset.
 - 2026-12-16 — Render workspace MY APPS; free web + free Postgres for now (Steve's call). Free Postgres expires ~30 days — must upgrade before then.
 
+- 2026-12-16 — Twilio: reuse Pentex Frontline's Twilio account and number +18483214675 (Steve's call). Do NOT repoint that number's inbound webhook — it belongs to Frontline; Twilio itself blocks STOP'd numbers. Risk: the number's A2P campaign is registered for employee comms, so carriers may filter wedding texts; a separate number/campaign fixes that.
+
 ## Change log
 - 2026-12-16 — Review fixes: malformed cookie no longer 500s; long guest names wrap on the text-from-phone screen; guest cards align top; RSVP by an existing phone only updates when the name matches (else 409); unsigned /sms/inbound refused when Twilio isn't set; photo upload limit 30 per 10 min per IP.
 - 2026-12-16 — Initial build: public site, RSVP, registry, photo album with lightbox + uploads, updates feed, text alerts (Twilio or manual fallback), STOP webhook, admin with drill-down dashboard, CSV export, render.yaml.
