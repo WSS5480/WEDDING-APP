@@ -881,17 +881,31 @@
       node.style.setProperty('--sage', col.primary); node.style.setProperty('--gold', col.accent);
       node.style.setProperty('--ivory', col.background); node.style.setProperty('--ink', col.text);
     };
-    const flStyles = el('div', { class: 'fl-styles', role: 'radiogroup', 'aria-label': 'Flower style' });
-    const flBtns = [['none', 'None'], ...(FL ? FL.STYLES : [])].map(([val, label]) => {
-      const thumb = el('span', { class: 'fl-thumb', 'aria-hidden': 'true' });
+    // Style picker: None, then thumbnails grouped (Romantic Blooms / Garden & Greenery / Boho & Desert / Line Art) in
+    // wrapping grids. Thumbnails are drawn only when scrolled near (IntersectionObserver) so the panel opens fast.
+    const flStyles = el('div', { class: 'fl-picker', role: 'radiogroup', 'aria-label': 'Flower style' });
+    const flLazy = 'IntersectionObserver' in window ? new IntersectionObserver((ents) => ents.forEach((en) => {
+      if (!en.isIntersecting) return;
+      flLazy.unobserve(en.target); drawThumb(en.target);
+    }), { rootMargin: '300px 0px' }) : null;
+    function drawThumb(t) { if (!t.firstChild && FL) { const n = FL.node(t.dataset.style, 'accent'); if (n) t.append(n); } }
+    const flOpt = (val, label) => {
+      const thumb = el('span', { class: 'fl-thumb', 'aria-hidden': 'true', 'data-style': val });
       if (val === 'none') thumb.append(el('span', { class: 'fl-none' }, 'No flowers'));
-      else thumb.append(FL.node(val, 'accent'));
+      else if (flLazy) flLazy.observe(thumb); else drawThumb(thumb);
       return el('button', {
         type: 'button', role: 'radio', class: 'fl-opt', 'aria-checked': String(flc.style === val), 'data-val': val,
         onclick: () => { if (flc.style === val) return; flc.style = val; syncFl(); saveFl(); },
       }, thumb, el('span', { class: 'fl-name' }, label));
+    };
+    const flBtns = [flOpt('none', 'None')];
+    flStyles.append(el('div', { class: 'fl-styles' }, flBtns[0]));
+    ((FL && FL.GROUPS) || []).forEach((g) => {
+      const opts = FL.STYLES.filter((x) => x[2] === g).map(([val, label]) => flOpt(val, label));
+      if (!opts.length) return;
+      flBtns.push(...opts);
+      flStyles.append(el('div', { class: 'fl-group-h' }, g), el('div', { class: 'fl-styles' }, ...opts));
     });
-    flStyles.append(...flBtns);
     const segOf = (label, key, opts) => {
       const box = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': label });
       const bs = opts.map(([val, text]) => el('button', {

@@ -245,7 +245,9 @@ function wmOpacity(v, def = WM_DEFAULT) {
   return Math.round(Math.min(WM_MAX, Math.max(WM_MIN, n)) * 100) / 100;
 }
 // Fancy flowers: strict enums + numeric range. normFlorals() never throws (bad stored data → defaults).
-const FL_STYLES = ['none', 'roses', 'peonies', 'eucalyptus', 'wildflowers', 'lineart'];
+// Must match the keys in public/js/florals.js STYLES.
+const FL_STYLES = ['none', 'roses', 'peonies', 'ranunculus', 'anemones', 'hydrangea', 'magnolia', 'cherry', 'orchids', 'calla', 'tulips', 'romix',
+  'eucalyptus', 'wildflowers', 'lavender', 'breath', 'olive', 'citrus', 'pampas', 'desert', 'bohomix', 'lineart', 'goldline'];
 const FL_PLACEMENTS = ['hero', 'dividers', 'throughout'];
 const FL_SIZES = ['small', 'medium', 'large'];
 const FL_DEFAULT = { style: 'none', placement: 'hero', size: 'medium', opacity: 85, motion: false };

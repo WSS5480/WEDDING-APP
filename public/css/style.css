@@ -488,10 +488,20 @@ html, body { overscroll-behavior-y: contain; }
   --fl-euc-light: color-mix(in oklab, var(--fl-euc) 45%, var(--fl-bg));
   --fl-euc-deep: color-mix(in oklab, var(--fl-euc) 70%, #1F2A27);
   --fl-ink: color-mix(in oklab, var(--fl-b) 80%, var(--ink));
+  --fl-bl-deep: var(--fl-a-deep);
+  --fl-dry: color-mix(in oklab, var(--fl-a) 22%, #CDB797);
+  --fl-dry-light: color-mix(in oklab, var(--fl-dry) 45%, var(--fl-bg));
+  --fl-dry-deep: color-mix(in oklab, var(--fl-dry) 62%, #5E4630);
+  --fl-wood: color-mix(in oklab, var(--fl-leaf-deep) 40%, #5B4636);
+  --fl-dark: color-mix(in oklab, var(--ink) 50%, #17151A);
+  --fl-gold: color-mix(in oklab, var(--fl-a) 50%, #B8914A);
+  --fl-gold-light: color-mix(in oklab, var(--fl-gold) 45%, #FFF4D6);
+  --fl-gold-deep: color-mix(in oklab, var(--fl-gold) 72%, #3A2B12);
   display: block; overflow: visible; pointer-events: none;
 }
 .fl .ln { stroke-width: 1.15px; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
-.fl-lineart .ln[style*="--fl-bg"] { fill-opacity: .92; }
+.fl-lineart .ln[style*="--fl-bg"], .fl-goldline .ln[style*="--fl-bg"] { fill-opacity: .92; }
+.fl-goldline .ln { stroke-width: 1.3px; }
 /* containers: never catch taps, never widen the page */
 .fl-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; opacity: var(--fl-op, .9); }
 .fl-layer .fl { position: absolute; }
