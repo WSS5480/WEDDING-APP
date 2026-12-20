@@ -1386,7 +1386,10 @@
       zTimer = setTimeout(() => {
         if (!d || !d.crop) return;
         // Keep the current center; only the size of the square changes.
-        const cx = d.crop.x + d.crop.w / 2, cy = d.crop.y + d.crop.h / 2;
+        // Prefer the saved focus point: the drawn rect is clamped to the photo, so its center can differ (a tap
+        // near the edge at 1× would otherwise be lost when zooming in).
+        const fp = d.config.crop;
+        const cx = fp ? fp.x : d.crop.x + d.crop.w / 2, cy = fp ? fp.y : d.crop.y + d.crop.h / 2;
         put({ crop: { x: Math.round(cx * 1000) / 1000, y: Math.round(cy * 1000) / 1000, zoom: zoomVal() } });
       }, 400);
     });
