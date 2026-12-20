@@ -70,6 +70,22 @@ const ip = (req) => req.ip || req.socket.remoteAddress || 'unknown';
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const bad = (res, msg, code = 400) => res.status(code).json({ error: msg });
 
+// "Share by text" invite (guest share buttons, install popup, admin). It invites the person to RSVP AND to tick the
+// "Text me wedding updates" box themselves on /rsvp — sharing never signs anyone up (consent only from that box).
+// Placeholders: {couple}, {date} ("on May 29, 2027" or empty), {link} (= PUBLIC_URL/rsvp?src=share; appended if missing).
+const SHARE_MAX = 300;
+const SHARE_DEFAULT = '{couple} are getting married {date}! \u{1F48D} RSVP and tap "Text me wedding updates" to get wedding texts: {link}';
+function shareText(c, req) {
+  const link = baseUrl(req) + '/rsvp?src=share';
+  let dateText = '';
+  const at = weddingAt(c);
+  if (at) dateText = 'on ' + new Date(at).toLocaleDateString('en-US', { timeZone: U.isValidTz(c.timezone) ? c.timezone : 'America/Chicago', month: 'long', day: 'numeric', year: 'numeric' });
+  let tpl = typeof c.shareMessage === 'string' && c.shareMessage.trim() ? c.shareMessage.trim() : SHARE_DEFAULT;
+  if (!tpl.includes('{link}')) tpl += ' {link}';
+  // One pass, so text the couple typed is never re-scanned.
+  const vars = { couple: coupleName(c), date: dateText, link };
+  return tpl.replace(/\{(couple|date|link)\}/g, (m, k) => vars[k]).replace(/[ \t]+([!.,?])/g, '$1').replace(/[ \t]{2,}/g, ' ').trim();
+}
 function baseUrl(req) {
   const env = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
   if (env) return env;
@@ -219,6 +235,9 @@ async function sendPage(req, res, file, suffix) {
     THEME_COLOR: theme.normalize(c.colors).background,
     ICON_V: appicon.version(c),
     APP_TITLE: U.escHtml(appTitle(c)),
+    // "Add to home screen" popup (public/js/install.js), admin → Settings toggle; default on.
+    INSTALL_PROMPT: c.installPrompt === false ? 'off' : 'on',
+    SHARE_TEXT: U.escHtml(shareText(c, req)),
     BUILD,
   };
   const html = readHtml(file).replace(/{{([A-Z_]+)}}/g, (m, k) => (k in vars ? vars[k] : m));
@@ -257,7 +276,7 @@ app.get('/terms', wrap((req, res) => sendPage(req, res, 'terms.html', 'SMS Terms
 app.get('/sms-signup', wrap((req, res) => sendPage(req, res, 'sms-signup.html', 'Text updates')));
 app.get('/admin', wrap(async (req, res) => {
   const c = await db.getContent();
-  const vars = { BUILD, ICON_V: appicon.version(c), APP_TITLE: U.escHtml(initialsName(c) + ' Admin') };
+  const vars = { BUILD, ICON_V: appicon.version(c), APP_TITLE: U.escHtml(initialsName(c) + ' Admin'), SHARE_TEXT: U.escHtml(shareText(c, req)) };
   res.set('Cache-Control', 'no-store').type('html').send(readHtml('admin.html').replace(/{{([A-Z_]+)}}/g, (m, k) => (k in vars ? vars[k] : m)));
 }));
 
@@ -328,6 +347,14 @@ app.get('/og-default.svg', wrap(async (req, res) => {
   res.set('Cache-Control', 'public, max-age=3600').type('image/svg+xml').send(svg);
 }));
 
+// Pass-through service worker (public/sw.js): no caching, needed for Chrome's install prompt. Always revalidated so
+// a changed worker is picked up right away; never cached by the 1h static rule below.
+const SW_JS = fs.readFileSync(path.join(__dirname, 'public', 'sw.js'));
+app.get('/sw.js', (req, res) => {
+  res.set({ 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' });
+  res.type('application/javascript').send(SW_JS);
+});
+
 app.use(express.static(path.join(__dirname, 'public'), {
   index: false,
   maxAge: '1h',
@@ -397,6 +424,9 @@ function publicContent(c) {
   out.colorsDefault = theme.DEFAULT_COLORS;
   out.theme = theme.themeVars(c.colors);
   out.partyGroupBySide = c.partyGroupBySide === true;
+  out.installPrompt = c.installPrompt !== false;
+  out.shareMessage = typeof c.shareMessage === 'string' ? c.shareMessage : '';
+  out.shareMessageDefault = SHARE_DEFAULT;
   out.florals = normFlorals(c.florals);
   return out;
 }
@@ -821,6 +851,17 @@ function cleanContent(body) {
     out.maxParty = n;
   }
   for (const k of ['rsvpForceOpen', 'photosRequireApproval', 'partyGroupBySide']) if (k in b) out[k] = b[k] === true;
+  if ('shareMessage' in b) {
+    if (typeof b.shareMessage !== 'string') return { error: 'Share message must be text.' };
+    const m = b.shareMessage.replace(/\r\n?/g, '\n').trim();
+    if (m.length > SHARE_MAX) return { error: `Share message must be ${SHARE_MAX} characters or less.` };
+    if (/[\u0000-\u0009\u000B-\u001F\u007F]/.test(m)) return { error: 'Share message has characters that aren\'t allowed.' };
+    out.shareMessage = m === SHARE_DEFAULT ? '' : m; // '' = use the default (follows future default changes)
+  }
+  if ('installPrompt' in b) {
+    if (typeof b.installPrompt !== 'boolean') return { error: 'The home-screen popup setting must be on or off.' };
+    out.installPrompt = b.installPrompt;
+  }
   if ('colors' in b) {
     if (b.colors === null) out.colors = null; // reset to default palette
     else {
@@ -905,7 +946,7 @@ app.put('/api/admin/content', wrap(async (req, res) => {
   if (c.siteTitle === coupleName(c) && (!('siteTitle' in v.data) || v.data.siteTitle === c.siteTitle)) next.siteTitle = coupleName(next);
   if (!next.siteTitle) next.siteTitle = coupleName(next);
   await db.setSetting('content', next);
-  res.json({ ok: true, content: await withFloralSet(publicContent(next)) });
+  res.json({ ok: true, content: await withFloralSet(publicContent(next)), shareText: shareText(next, req) });
 }));
 
 app.post('/api/admin/hero', photoFields, wrap(async (req, res) => {

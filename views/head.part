@@ -10,6 +10,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="{{THEME_COLOR}}">
 <meta name="build" content="{{BUILD}}">
+<meta name="install-prompt" content="{{INSTALL_PROMPT}}" data-couple="{{COUPLE}}">
+<meta name="share-text" content="{{SHARE_TEXT}}">
 <link rel="manifest" href="/manifest.webmanifest?v={{ICON_V}}">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v={{ICON_V}}">
 <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png?v={{ICON_V}}">
@@ -19,5 +21,5 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="{{APP_TITLE}}">
 <link rel="preload" href="/fonts/cormorant-garamond-latin-300-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/css/style.css?v=17">
+<link rel="stylesheet" href="/css/style.css?v=18">
 {{THEME}}

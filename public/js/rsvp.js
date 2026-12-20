@@ -92,6 +92,8 @@
       });
       editToken = out.rsvp.editToken;
       showThanks(out.rsvp, out.updated);
+      // A good moment to offer the home-screen app (install.js; skipped if installed, snoozed or turned off).
+      setTimeout(() => { if (window.Install) window.Install.offer('rsvp'); }, 1500);
     } catch (err) {
       showErr(err.message);
     } finally {

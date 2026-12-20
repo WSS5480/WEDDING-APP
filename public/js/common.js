@@ -265,7 +265,7 @@
   // Is something open on top of the page (modal, lightbox, upload sheet, menu) that owns the touch?
   function overlayOpen() {
     return document.body.style.overflow === 'hidden' ||
-      !!document.querySelector('.modal-bg, .lb.open, .sheet.open, .mobile-menu.open');
+      !!document.querySelector('.modal-bg, .lb.open, .sheet.open, .mobile-menu.open, .wi-bg');
   }
   // Touch started inside something that scrolls on its own and isn't at its top, or a control that drags.
   function blockedTarget(t) {

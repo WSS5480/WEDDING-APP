@@ -580,6 +580,21 @@
       field('Hashtag', inp('hashtag', 'text', { maxlength: 60, placeholder: '#OurBigDay' })),
       field('Contact email', inp('contactEmail', 'email', { maxlength: 160, placeholder: 'you@example.com', autocomplete: 'email' }), 'Shown on the SMS Terms and Privacy pages and in the HELP text reply. Needed for text-message (carrier) approval.')));
 
+    // Share by text: the invite guests (and you) text to family. It links to /rsvp, where each person ticks the
+    // "Text me wedding updates" box themselves — sharing never signs anyone up.
+    const shareInp = inp('shareMessage', 'textarea', { rows: 3, maxlength: 300 });
+    if (!c.shareMessage) shareInp.value = c.shareMessageDefault || '';
+    const shareCount = el('span', { class: 'muted' });
+    const syncCount = () => { shareCount.textContent = `${shareInp.value.length}/300`; };
+    shareInp.addEventListener('input', syncCount);
+    syncCount();
+    v.append(panel('Share by text', 'The invite guests send with "Share with family" (and that you send below). It links to the RSVP page, where people tick "Text me wedding updates" themselves.',
+      field('Share message', shareInp, el('span', null, 'Fill-ins: ', el('span', { class: 'code' }, '{couple}'), ' ', el('span', { class: 'code' }, '{date}'), ' ', el('span', { class: 'code' }, '{link}'),
+        ' — the RSVP link is added at the end if you leave {link} out. ', shareCount)),
+      el('div', { class: 'btn-row', style: 'display:flex;flex-wrap:wrap;gap:10px' },
+        btn('Reset to default', () => { shareInp.value = c.shareMessageDefault || ''; syncCount(); mark(); }, 'btn btn-ghost btn-sm'),
+        window.Install ? btn('Share by text', () => { if (S.dirty) { toast('Save changes first, then share'); return; } window.Install.share(); }, 'btn btn-sm share-btn') : null)));
+
     v.append(panel('Date & place', null,
       el('div', { class: 'grid2' }, field('Wedding date', inp('weddingDate', 'date')), field('Start time (for the countdown)', inp('weddingTime', 'time'))),
       el('div', { class: 'grid2' }, field('Time zone', tz), field('City', inp('city', 'text', { maxlength: 120 })))));
@@ -1148,7 +1163,7 @@
       const payload = {};
       ['siteTitle', 'brideName', 'partnerName', 'tagline', 'hashtag', 'weddingDate', 'weddingTime', 'timezone', 'city',
         'ceremonyVenue', 'ceremonyAddress', 'ceremonyTime', 'receptionVenue', 'receptionAddress', 'receptionTime',
-        'story', 'dressCode', 'travel', 'rsvpDeadline', 'maxParty', 'contactEmail'].forEach((k) => { payload[k] = f[k].value; });
+        'story', 'dressCode', 'travel', 'rsvpDeadline', 'maxParty', 'contactEmail', 'shareMessage'].forEach((k) => { payload[k] = f[k].value; });
       payload.mealOptions = meals.value;
       payload.rsvpForceOpen = force.checked;
       payload.schedule = sched;
@@ -1161,6 +1176,7 @@
         const out = await aapi('/api/admin/content', { method: 'PUT', json: payload });
         S.content = out.content;
         setDirty(false);
+        if (window.Install && out.shareText) window.Install.setShareText(out.shareText);
         $('a-couple').textContent = out.content.couple;
         tintHeader(out.content.theme);
         toast('Saved — the site is updated');
@@ -1709,6 +1725,23 @@
           try { await aapi('/api/admin/florals/import/run', { method: 'POST', json: {} }); toast('Flowers import started'); setTimeout(() => { if (S.tab === 'settings') renderSettings(); }, 3000); } catch (ex) { toast(ex.message); busy(b, false); }
         }, 'btn btn-ghost btn-sm'))));
     }
+
+    // Home-screen app popup (install.js) + install the admin itself + text the invite.
+    const c = (await aapi('/api/admin/content')).content;
+    const inst = window.Install;
+    const installBtn = btn('Install admin app', () => {
+      const r = inst ? inst.adminInstall() : 'unsupported';
+      if (r === 'installed') toast('The admin is already on this home screen');
+      else if (r === 'unsupported') toast('Open your browser menu and choose "Install app" or "Add to Home Screen"');
+    }, 'btn btn-ghost btn-sm');
+    v.append(panel('Home-screen app & sharing', null,
+      toggle('Show \u2018Add to home screen\u2019 popup to guests', 'A small popup on the home, RSVP and photo pages that helps guests add the wedding app to their phone (once per visit; "Not now" hides it for 3 days).',
+        c.installPrompt !== false, async (on, cb) => {
+          try { const out = await aapi('/api/admin/content', { method: 'PUT', json: { installPrompt: on } }); if (out && out.content) S.content = out.content; toast(on ? 'Guests will see the popup' : 'Popup turned off'); } catch (e) { cb.checked = !on; toast(e.message); }
+        }),
+      el('div', { style: 'display:flex;flex-wrap:wrap;gap:10px;margin-top:14px' }, installBtn,
+        inst ? btn('Share by text', () => inst.share(), 'btn btn-ghost btn-sm share-btn') : null),
+      el('p', { class: 'small muted', style: 'margin-top:10px' }, 'Share by text sends the invite from Site Content → Share by text. It links to the RSVP page; nobody is signed up for texts unless they tick the box there themselves.')));
 
     v.append(panel('Your site', null,
       el('div', { class: 'copyrow' }, el('span', { class: 'code' }, s.siteUrl), btn('Copy link', async () => toast((await W.copyText(s.siteUrl)) ? 'Copied' : 'Copy failed'), 'btn-link')),
