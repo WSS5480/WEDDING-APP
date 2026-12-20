@@ -645,6 +645,7 @@
 
     // Hero photo (saves immediately)
     let syncWmNote = null; // set by the watermark panel below
+    let refreshIcon = null; // set by the App icon panel; redraws it after the cover photo / colors / names change
     let flRecolor = null; // set by the Flowers panel; recolors its thumbnails/preview when the colors change
     let heroPal = c.colors || {}; // becomes the live color picker values once that panel is built
     const hs = { style: c.heroStyle === 'background' ? 'background' : 'banner', opacity: Number(c.heroBgOpacity) || 0.12 };
@@ -671,7 +672,7 @@
         prev.textContent = url ? '' : 'No photo — an elegant monogram is shown instead';
       }
     }
-    const setPrev = (url) => { c.heroUrl = url; drawHeroPrev(); syncHeroCtl(); hlbl.textContent = url ? 'Replace photo' : 'Upload photo'; };
+    const setPrev = (url) => { c.heroUrl = url; drawHeroPrev(); syncHeroCtl(); hlbl.textContent = url ? 'Replace photo' : 'Upload photo'; if (refreshIcon) refreshIcon(); };
     const file = el('input', { type: 'file', accept: 'image/*', class: 'sr-only', id: 'hero-file' });
     const status = el('div', { class: 'small muted', role: 'status' });
     file.addEventListener('change', async () => {
@@ -745,6 +746,7 @@
       el('div', { class: 'wm-ctl hero-ctl' }, el('div', { class: 'field' }, el('div', { class: 'flabel' }, 'Cover photo style'), hstyleSel, hstyleHint), hStrength),
       status));
 
+    v.append(appIconPanel((fn) => { refreshIcon = fn; }));
 
     // ---------- wedding colors (saved with "Save changes") ----------
     const DEF = c.colorsDefault;
@@ -1162,6 +1164,7 @@
         $('a-couple').textContent = out.content.couple;
         tintHeader(out.content.theme);
         toast('Saved — the site is updated');
+        if (refreshIcon) refreshIcon();
       } catch (e) { toast(e.message); } finally { busy(sb, false); }
     }
   }
@@ -1319,9 +1322,154 @@
     }
   }
 
+  // ---------- App icon (home-screen icon + favicons; saves right away) ----------
+  // Source: Cover photo / Album photo / Monogram. Preview = the real generated PNGs (iPhone tile, Android circle,
+  // browser tab). Photo icons: tap the photo to set the focal point, Zoom slider, "Smart crop" resets to automatic.
+  function appIconPanel(register) {
+    let d = null;
+    const status = el('div', { class: 'small muted', role: 'status' });
+    const srcSel = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'App icon source' });
+    const srcBtns = [['cover', 'Cover photo'], ['album', 'Album photo'], ['monogram', 'Monogram']].map(([val, label]) => el('button', {
+      type: 'button', role: 'radio', 'aria-checked': 'false', 'data-val': val,
+      onclick: async () => {
+        if (!d || d.config.source === val) return;
+        if (val === 'album' && !d.config.hasAlbumPhoto) { pickPhoto(); return; }
+        await put({ source: val });
+      },
+    }, label));
+    srcSel.append(...srcBtns);
+    const pickBtn = btn('Choose from album', () => pickPhoto(), 'btn btn-ghost btn-sm');
+    const srcHint = el('div', { class: 'hint' });
+
+    // Previews
+    const tileImg = el('img', { class: 'ai-tile', alt: 'Home-screen icon preview', width: 60, height: 60 });
+    const tileLbl = el('span', { class: 'ai-lbl' });
+    const maskImg = el('img', { class: 'ai-mask', alt: 'Android icon preview', width: 60, height: 60 });
+    const maskLbl = el('span', { class: 'ai-lbl' });
+    const favImg = el('img', { class: 'ai-fav', alt: '', width: 16, height: 16 });
+    const tabTxt = el('span', { class: 'ai-tabt' });
+    const phone = el('div', { class: 'ai-phone' },
+      el('div', { class: 'ai-app' }, tileImg, tileLbl, el('span', { class: 'ai-cap' }, 'iPhone')),
+      el('div', { class: 'ai-app' }, maskImg, maskLbl, el('span', { class: 'ai-cap' }, 'Android')));
+    const tab = el('div', { class: 'ai-browser', 'aria-label': 'Browser tab preview' },
+      el('div', { class: 'ai-tab' }, favImg, tabTxt, el('span', { class: 'ai-x', 'aria-hidden': 'true' }, '×')),
+      el('div', { class: 'ai-bar' }));
+
+    const initials = toggle('Add initials', 'Small initials in a soft white band at the bottom of the photo icon.', false, (on, cb) => {
+      put({ initials: on }).then((ok) => { if (!ok) cb.checked = !on; });
+    });
+    const initCb = initials.querySelector('input');
+
+    // Focus (photo icons)
+    const fimg = el('img', { alt: 'Icon photo — tap to set the center of the icon', draggable: 'false' });
+    const frame = el('div', { class: 'ai-frame', 'aria-hidden': 'true' });
+    const fbox = el('div', { class: 'ai-focus', 'data-no-ptr': '' }, fimg, frame);
+    fbox.addEventListener('click', (e) => {
+      if (!d || !d.src) return;
+      const r = fimg.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      const y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+      // Move the frame right away so the tap feels instant; the server's crop replaces it when it answers.
+      const w = d.crop ? d.crop.w : 0, h = d.crop ? d.crop.h : 0;
+      frame.style.left = (Math.min(1 - w, Math.max(0, x - w / 2)) * 100) + '%';
+      frame.style.top = (Math.min(1 - h, Math.max(0, y - h / 2)) * 100) + '%';
+      put({ crop: { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000, zoom: zoomVal() } });
+    });
+    const zpct = el('output', { class: 'wm-pct' }, '1.0×');
+    const zoom = el('input', { type: 'range', min: 10, max: 30, step: 1, value: 10, 'aria-label': 'Icon zoom', class: 'range' });
+    const zoomVal = () => Number(zoom.value) / 10;
+    let zTimer = null;
+    zoom.addEventListener('input', () => {
+      zpct.textContent = zoomVal().toFixed(1) + '×';
+      clearTimeout(zTimer);
+      zTimer = setTimeout(() => {
+        if (!d || !d.crop) return;
+        // Keep the current center; only the size of the square changes.
+        const cx = d.crop.x + d.crop.w / 2, cy = d.crop.y + d.crop.h / 2;
+        put({ crop: { x: Math.round(cx * 1000) / 1000, y: Math.round(cy * 1000) / 1000, zoom: zoomVal() } });
+      }, 400);
+    });
+    const autoBtn = btn('Smart crop', () => put({ crop: null }), 'btn btn-ghost btn-sm');
+    const cropBox = el('div', { class: 'ai-crop' },
+      el('div', { class: 'flabel' }, 'Icon focus'),
+      el('div', { class: 'hint' }, 'Tap the photo where the icon should be centered. The square shows what the icon shows.'),
+      fbox,
+      el('div', { class: 'field' }, el('div', { class: 'flabel' }, 'Zoom ', zpct), zoom),
+      el('div', { class: 'ai-crop-acts' }, autoBtn, el('span', { class: 'small muted ai-auto' })));
+
+    const body = el('div', { class: 'ai-wrap' },
+      el('div', { class: 'field' }, el('div', { class: 'flabel' }, 'Icon made from'), srcSel, srcHint,
+        el('div', { style: 'margin-top:8px' }, pickBtn)),
+      el('div', { class: 'ai-prevs' }, phone, tab),
+      initials, cropBox,
+      el('p', { class: 'hint' }, 'Phones keep the icon they saved. To see a new icon on a phone: delete the home-screen shortcut, open the site in Safari / Chrome, then Share → Add to Home Screen again.'),
+      status);
+
+    function draw() {
+      if (!d) return;
+      const cfg = d.config;
+      srcBtns.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.val === cfg.source)));
+      const photo = d.drawnFrom === 'photo';
+      srcHint.textContent = d.error ? d.error
+        : cfg.source === 'cover' && !d.hasCover ? 'No cover photo yet — the monogram is showing until you add one.'
+          : cfg.source === 'cover' ? 'Uses the cover (hero) photo — changes by itself when the cover photo changes.'
+            : cfg.source === 'album' ? 'Uses the photo you picked from the album.'
+              : 'The couple\u2019s initials in the wedding colors.';
+      pickBtn.textContent = cfg.hasAlbumPhoto ? 'Choose a different album photo' : 'Choose from album';
+      tileImg.src = d.urls['apple-touch-icon.png'];
+      maskImg.src = d.urls['icon-maskable-512.png'];
+      favImg.src = d.urls['favicon-32.png'];
+      tileLbl.textContent = d.appTitle; maskLbl.textContent = d.appTitle;
+      tabTxt.textContent = d.tabTitle;
+      initials.classList.toggle('hidden', !photo);
+      initCb.checked = !!cfg.initials;
+      cropBox.classList.toggle('hidden', !photo || !d.src);
+      if (photo && d.src) {
+        if (fimg.getAttribute('src') !== d.sourceUrl) fimg.src = d.sourceUrl;
+        fbox.style.aspectRatio = d.src.w + ' / ' + d.src.h;
+        frame.style.left = (d.crop.x * 100) + '%'; frame.style.top = (d.crop.y * 100) + '%';
+        frame.style.width = (d.crop.w * 100) + '%'; frame.style.height = (d.crop.h * 100) + '%';
+        const z = cfg.crop ? cfg.crop.zoom : 1;
+        zoom.value = String(Math.round(z * 10)); zpct.textContent = z.toFixed(1) + '×';
+        autoBtn.disabled = !cfg.crop;
+        cropBox.querySelector('.ai-auto').textContent = cfg.crop ? 'Your focus point' : 'Smart crop (automatic)';
+      }
+      // The admin page's own tab icon follows along.
+      document.querySelectorAll('link[rel="icon"][sizes="32x32"]').forEach((l) => { l.href = d.urls['favicon-32.png']; });
+      document.querySelectorAll('link[rel="icon"][sizes="16x16"]').forEach((l) => { l.href = d.urls['favicon-16.png']; });
+    }
+    async function load() {
+      try { d = await aapi('/api/admin/app-icon'); draw(); } catch (e) { status.textContent = e.message; }
+    }
+    let seq = 0;
+    async function put(json) {
+      const my = ++seq;
+      status.textContent = 'Making the icon…';
+      try {
+        const out = await aapi('/api/admin/app-icon', { method: 'PUT', json });
+        if (my !== seq) return true;
+        d = out; draw(); status.textContent = 'Saved — the icon is updated.';
+        return true;
+      } catch (e) {
+        if (my === seq) { status.textContent = e.message; draw(); }
+        return false;
+      }
+    }
+    async function pickPhoto() {
+      const out = await pickFromAlbum('icon');
+      if (!out) return;
+      d = out; draw(); status.textContent = 'Saved — the icon is updated.';
+    }
+    register(load);
+    load();
+    return panel('App icon', 'The icon on phones\u2019 home screens and in browser tabs. Saves right away.', body);
+  }
+
   // ---------- photos ----------
   // ---------- choose a cover / background photo from the album ----------
   const USE_AS = {
+    icon: { url: '/api/admin/app-icon/from-photo', title: 'Choose a photo for the app icon', act: 'Use for app icon', done: 'App icon updated' },
     hero: { url: '/api/admin/hero/from-photo', title: 'Choose a cover photo', act: 'Use as cover photo', done: 'Cover photo updated' },
     watermark: { url: '/api/admin/watermark/from-photo', title: 'Choose a background photo', act: 'Use as background', done: 'Background photo updated' },
   };

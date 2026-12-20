@@ -342,3 +342,27 @@ html, body { overscroll-behavior-y: contain; }
 .qr-day-d { font-weight: 400; }
 .qr-day-n { font-size: 20px; color: var(--sage-dark); font-variant-numeric: tabular-nums; }
 .qr-day-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+/* ---------- App icon panel ---------- */
+.ai-wrap > * + * { margin-top: 14px; }
+.ai-prevs { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.ai-phone { display: flex; justify-content: center; gap: 28px; padding: 22px 12px 16px; border-radius: 18px;
+  background: linear-gradient(160deg, #2E3A4F 0%, #5B6E8C 55%, #C9A27C 100%); min-width: 0; }
+.ai-app { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 76px; min-width: 0; }
+.ai-tile, .ai-mask { width: 60px; height: 60px; display: block; box-shadow: 0 2px 8px rgba(0,0,0,.28); background: #fff; }
+.ai-tile { border-radius: 22.5%; }
+.ai-mask { border-radius: 50%; }
+.ai-lbl { color: #fff; font: 500 12px/1.2 var(--sans); text-align: center; max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,.45); }
+.ai-cap { color: rgba(255,255,255,.75); font: 400 11px/1 var(--sans); }
+.ai-browser { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #DEE1E6; align-self: center; min-width: 0; }
+.ai-tab { display: flex; align-items: center; gap: 8px; margin: 8px 8px 0; padding: 9px 12px; background: #fff; border-radius: 10px 10px 0 0; max-width: 260px; min-width: 0; }
+.ai-fav { width: 16px; height: 16px; flex: none; }
+.ai-tabt { flex: 1; min-width: 0; font: 400 13px/1.2 var(--sans); color: #202124; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-x { color: #5F6368; font-size: 14px; }
+.ai-bar { height: 34px; background: #fff; border-top: 1px solid #ECEDEF; }
+.ai-crop { border-top: 1px solid var(--line); padding-top: 14px; }
+.ai-focus { position: relative; width: 100%; max-width: 520px; border-radius: 10px; overflow: hidden; cursor: crosshair; margin: 8px 0 10px; background: var(--ivory-2); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.ai-focus img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: fill; pointer-events: none; }
+.ai-frame { position: absolute; border: 2px solid #fff; border-radius: 8px; box-shadow: 0 0 0 9999px rgba(0,0,0,.45), inset 0 0 0 1px rgba(0,0,0,.25); pointer-events: none; transition: left .2s, top .2s, width .2s, height .2s; }
+.ai-crop-acts { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) { .ai-frame { transition: none; } }

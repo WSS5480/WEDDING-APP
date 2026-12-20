@@ -13,6 +13,7 @@ const palettes = require('./lib/palettes');
 const importer = require('./lib/importer');
 const florals = require('./lib/florals');
 const qr = require('./lib/qr');
+const appicon = require('./lib/appicon');
 
 const PORT = process.env.PORT || 3000;
 const DEFAULT_PIN = '2026';
@@ -79,6 +80,16 @@ function coupleName(c) {
   const a = (c.brideName || 'Bride').trim();
   const b = (c.partnerName || '').trim();
   return b ? `${a} & ${b}` : a;
+}
+
+// Home-screen name: short couple name ("Arlene & Alec"), or the initials ("A & A") when that's too long to fit under an icon.
+function initialsName(c) {
+  const ini = U.initials(c.brideName, c.partnerName);
+  return ini.length ? ini.join(' & ') : coupleName(c).slice(0, 12);
+}
+function appTitle(c) {
+  const n = coupleName(c);
+  return n.length <= 15 ? n : initialsName(c);
 }
 
 function weddingAt(c) {
@@ -206,6 +217,8 @@ async function sendPage(req, res, file, suffix) {
     // Wedding colors: only strict #RRGGBB values reach this (lib/theme.js), so the style block can't be injected into.
     THEME: `<style id="theme">${theme.themeCss(c.colors)}</style>`,
     THEME_COLOR: theme.normalize(c.colors).background,
+    ICON_V: appicon.version(c),
+    APP_TITLE: U.escHtml(appTitle(c)),
     BUILD,
   };
   const html = readHtml(file).replace(/{{([A-Z_]+)}}/g, (m, k) => (k in vars ? vars[k] : m));
@@ -242,9 +255,11 @@ app.get('/photos', countQrScan('photos'), wrap((req, res) => sendPage(req, res, 
 app.get('/privacy', wrap((req, res) => sendPage(req, res, 'privacy.html', 'Privacy Policy')));
 app.get('/terms', wrap((req, res) => sendPage(req, res, 'terms.html', 'SMS Terms')));
 app.get('/sms-signup', wrap((req, res) => sendPage(req, res, 'sms-signup.html', 'Text updates')));
-app.get('/admin', (req, res) => {
-  res.set('Cache-Control', 'no-store').type('html').send(readHtml('admin.html').replace('{{BUILD}}', BUILD));
-});
+app.get('/admin', wrap(async (req, res) => {
+  const c = await db.getContent();
+  const vars = { BUILD, ICON_V: appicon.version(c), APP_TITLE: U.escHtml(initialsName(c) + ' Admin') };
+  res.set('Cache-Control', 'no-store').type('html').send(readHtml('admin.html').replace(/{{([A-Z_]+)}}/g, (m, k) => (k in vars ? vars[k] : m)));
+}));
 
 // Monogram favicon from the couple's initials.
 function monogramSvg(c, size) {
@@ -260,7 +275,49 @@ app.get('/favicon.svg', wrap(async (req, res) => {
   const c = await db.getContent();
   res.set('Cache-Control', 'public, max-age=3600').type('image/svg+xml').send(monogramSvg(c, 64));
 }));
-app.get('/favicon.ico', (req, res) => res.redirect(301, '/favicon.svg'));
+// App icon files (lib/appicon.js): made from the cover/album photo or the monogram; regenerated on demand when the
+// photo, crop, initials, names or colors change. Links carry ?v=<icon version>: a matching v is cached for a year,
+// anything else (e.g. a phone asking for /apple-touch-icon.png on its own) for 5 minutes.
+for (const name of Object.keys(appicon.FILES)) {
+  app.get('/' + name, wrap(async (req, res) => {
+    const c = await db.getContent();
+    const f = await appicon.file(c, name);
+    if (!f) return res.sendStatus(404);
+    const fresh = req.query.v === appicon.version(c);
+    res.set('Cache-Control', fresh ? 'public, max-age=31536000, immutable' : 'public, max-age=300');
+    res.type(f.mime).send(f.data);
+  }));
+}
+// iOS also asks for this name.
+app.get('/apple-touch-icon-precomposed.png', (req, res) => res.redirect(302, '/apple-touch-icon.png'));
+function manifest(c, admin) {
+  const v = appicon.version(c);
+  const col = theme.normalize(c.colors);
+  const name = c.siteTitle || coupleName(c);
+  return {
+    name: admin ? `${name} · Admin` : name,
+    short_name: admin ? `${initialsName(c)} Admin` : initialsName(c),
+    description: `${coupleName(c)} — wedding RSVP, details and photos.`,
+    id: admin ? '/admin' : '/',
+    start_url: admin ? '/admin' : '/',
+    scope: admin ? '/admin' : '/',
+    display: 'standalone',
+    theme_color: col.primary,
+    background_color: col.background,
+    icons: [
+      { src: `/icon-192.png?v=${v}`, sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: `/icon-512.png?v=${v}`, sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: `/icon-maskable-512.png?v=${v}`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      { src: `/apple-touch-icon.png?v=${v}`, sizes: '180x180', type: 'image/png', purpose: 'any' },
+    ],
+  };
+}
+app.get('/manifest.webmanifest', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-cache').type('application/manifest+json').send(JSON.stringify(manifest(await db.getContent(), false)));
+}));
+app.get('/admin.webmanifest', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-cache').type('application/manifest+json').send(JSON.stringify(manifest(await db.getContent(), true)));
+}));
 app.get('/og-default.svg', wrap(async (req, res) => {
   const c = await db.getContent();
   const couple = U.escHtml(coupleName(c));
@@ -544,7 +601,7 @@ app.get('/photo/:id/:size(full|thumb)', wrap(async (req, res) => {
   const r = await db.q(`SELECT ${col} AS data, mime, approved, kind FROM photos WHERE id=$1`, [id]);
   const p = r.rows[0];
   if (!p) return res.sendStatus(404);
-  const visible = p.approved || ['hero', 'watermark', 'party'].includes(p.kind);
+  const visible = p.approved || ['hero', 'watermark', 'party', 'icon'].includes(p.kind);
   if (!visible && !(await isAdmin(req))) return res.sendStatus(404);
   res.set('Cache-Control', visible ? 'public, max-age=604800' : 'private, no-store');
   if (req.query.download) res.set('Content-Disposition', `attachment; filename="wedding-photo-${id}.jpg"`);
@@ -952,6 +1009,34 @@ app.post('/api/admin/watermark/from-photo', wrap(async (req, res) => {
   res.json({ ok: true, watermarkUrl: publicContent(next).watermarkUrl });
 }));
 
+// App icon (home-screen icon + favicons). Admin → Site Content → App icon.
+async function iconInfo(c) {
+  return { ...(await appicon.info(c)), appTitle: appTitle(c), tabTitle: c.siteTitle || coupleName(c) };
+}
+app.get('/api/admin/app-icon', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store').json(await iconInfo(await db.getContent()));
+}));
+app.put('/api/admin/app-icon', wrap(async (req, res) => {
+  const c = await db.getContent();
+  const v = appicon.clean(req.body, c);
+  if (v.error) return bad(res, v.error);
+  const next = { ...c, appIcon: v.data };
+  await db.setSetting('content', next);
+  res.json(await iconInfo(next));
+}));
+// Album photo → icon: copied into a photos row of kind 'icon' (≤1600px), so deleting the album photo later
+// doesn't change the icon. Replaces the previous icon copy; the new photo starts with the smart crop.
+app.post('/api/admin/app-icon/from-photo', wrap(async (req, res) => {
+  const out = await copyAlbumPhoto(req.body && req.body.photoId, 'icon', 1600);
+  if (out.error) return bad(res, out.error, out.status);
+  const c = await db.getContent();
+  const cur = appicon.norm(c.appIcon);
+  const next = { ...c, appIcon: { ...cur, source: 'album', photoId: out.id } }; // a crop saved for another photo is ignored
+  await db.setSetting('content', next);
+  if (cur.photoId && cur.photoId !== out.id) await db.q(`DELETE FROM photos WHERE id=$1 AND kind='icon'`, [cur.photoId]);
+  res.json(await iconInfo(next));
+}));
+
 // Wedding party
 const PARTY_SIDES = ['bride', 'groom', 'both'];
 async function partyList() {
@@ -1283,6 +1368,7 @@ app.get('/admin/qr-sign', wrap(async (req, res) => {
     PAGE: { '5x7': '@page { size: 5in 7in; margin: 0; }', '4x6': '@page { size: 4in 6in; margin: 0; }', '4up': '@page { size: letter portrait; margin: 0; }' }[layout],
     CARDS: layout === '4up' ? card.repeat(4) : card,
     LAYOUTS: SIGN_LAYOUTS.map((l) => `<a href="/admin/qr-sign?${qs}&amp;layout=${l}"${l === layout ? ' aria-current="page"' : ''}>${{ '5x7': '5×7 card', '4x6': '4×6 card', '4up': '4 per Letter page' }[l]}</a>`).join(''),
+    ICON_V: appicon.version(c),
     HINT: { '5x7': 'Print at 100% (no “fit to page”) on 5×7 card stock — or on Letter paper and trim along the frame.', '4x6': 'Print at 100% on 4×6 photo paper or card stock.', '4up': 'Print at 100% on Letter paper, then cut along the light lines — four 4×5¼ in cards.' }[layout],
     BUILD,
   };
