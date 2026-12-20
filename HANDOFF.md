@@ -61,7 +61,7 @@ Wedding website for **Arlene** (the bride). Owner/requester: **Steve**. Update t
 - Note: Render free Postgres expires after a period (check Render's current free-tier terms) — upgrade the DB before the wedding so RSVPs/photos aren't lost.
 
 ## Live deploy (Arlene)
-- Render MY APPS: web `arlene-wedding` (srv-dchirruq1p3s73cmq5vg, Ohio, free) https://arlene-wedding.onrender.com ; DB `arlene-wedding-db` (dpg-dchirot9fdbs73cr5eh0-a, free, EXPIRES 2027-01-16 — upgrade before).
+- Render MY APPS: web `arlene-wedding` (srv-dchirruq1p3s73cmq5vg, Ohio, Starter 512 MB since 2026-12-19) https://arlene-wedding.onrender.com ; DB `arlene-wedding-db` (dpg-dchirot9fdbs73cr5eh0-a, paid Basic 256 MB since 2026-12-19 — no expiry).
 - Custom domain (2026-12-19): **https://alec-arlene-wedding.com** (+ www → redirects to root). Bought by Steve on Cloudflare, login stevesmith.1@yahoo.com (account "Steve.smith@buddyrents.com's Account"); DNS: CNAME `@` and `www` → arlene-wedding.onrender.com, **DNS only (grey cloud)** — proxied gives Cloudflare error 1000. `PUBLIC_URL` = https://alec-arlene-wedding.com (QR, texts, /sms-signup, /privacy, /terms use it). Old onrender URL still answers. Steve also owns the typo `alec-alene-wedding.com` (same Cloudflare login, unused; let it lapse or redirect).
 - Twilio inbound: the number (956) 996-6765 is in Messaging Service MGf1ad1badb9c2f04cdd8edb4202f57bb8 ("created on December 17, 2026"); the SERVICE webhook wins — set 2026-12-19 to "Send a webhook" POST https://alec-arlene-wedding.com/sms/inbound, fallback https://arlene-wedding.onrender.com/sms/inbound (signature check accepts either host).
 - Repo: https://github.com/WSS5480/WEDDING-APP (main auto-deploys).
@@ -136,12 +136,10 @@ Wedding website for **Arlene** (the bride). Owner/requester: **Steve**. Update t
 - 2026-12-16 — Initial build: public site, RSVP, registry, photo album with lightbox + uploads, updates feed, text alerts (Twilio or manual fallback), STOP webhook, admin with drill-down dashboard, CSV export, render.yaml.
 
 ## Open items
-- Upgrade free Postgres to a paid plan before it expires (30 days from creation).
 
 1. Steve/Arlene: fill in partner name, date, venues, story, registry links, hero photo in `/admin` → Site Content / Registry.
 2. Set `ADMIN_PIN` in Render (default `2026` is shown as a warning).
 3. Twilio reopened (2026-12-16): set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER in Render; the number needs A2P 10DLC (or toll-free) registration before carriers deliver texts; point its incoming webhook at {PUBLIC_URL}/sms/inbound.
-4. Upgrade Render Postgres from free before the wedding date.
 5. Nice-to-haves not built: "download all photos as zip", email notifications on new RSVPs.
 6. To bring in Arlene & Alec's Knot data: in Render → arlene-wedding → Environment add `IMPORT_FILE` = `data/knot-import-arlene.json`, save (redeploys), then check /admin → Settings → "Import from the couple's old site" for the result. Review the Wedding Party + album afterwards.
 7. Fill /admin → Site Content → Contact email (shown on /terms, /privacy and in the HELP reply) before submitting the Twilio campaign; give carriers the /terms and /privacy URLs and the RSVP page as the opt-in proof.
