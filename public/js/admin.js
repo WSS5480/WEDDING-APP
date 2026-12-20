@@ -171,14 +171,14 @@
     $('app').classList.remove('hidden');
     const tabs = clear($('tabs'));
     TABS.forEach(([id, name]) => tabs.append(el('button', { type: 'button', role: 'tab', id: 'tab-' + id, 'aria-selected': 'false', onclick: () => go(id) }, name)));
-    aapi('/api/admin/content').then((d) => tintHeader(d.content.theme)).catch(() => {});
+    aapi('/api/admin/content').then((d) => { tintHeader(d.content.theme); if (d.content.couple) $('a-couple').textContent = d.content.couple; }).catch(() => {});
     if (S.booted) { go(S.tab, true); return; }
     S.booted = true;
     // Pull down to refresh (home-screen app): re-load the current tab's data, stay signed in.
     W.setRefresh(async () => {
       if (S.dirty) { toast('Save your changes first, then pull to refresh.'); return; }
       await go(S.tab, true);
-      aapi('/api/admin/content').then((d) => tintHeader(d.content.theme)).catch(() => {});
+      aapi('/api/admin/content').then((d) => { tintHeader(d.content.theme); if (d.content.couple) $('a-couple').textContent = d.content.couple; }).catch(() => {});
       toast('Updated');
     });
     $('savebar-btn').addEventListener('click', () => S.saveFn && S.saveFn());

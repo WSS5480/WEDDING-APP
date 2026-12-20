@@ -589,3 +589,5 @@ img.fl { height: auto; user-select: none; -webkit-user-select: none; -webkit-use
 /* "Share with family" buttons (home RSVP card, RSVP thank-you). */
 .share-row { margin-top: 14px; display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; }
 .share-btn svg { width: 18px; height: 18px; }
+/* Keep "Share by text" on one line in the popup (it drops to its own row on very narrow phones instead). */
+.wi-acts .share-btn { white-space: nowrap; gap: 8px; letter-spacing: .1em; padding-left: 12px; padding-right: 12px; }

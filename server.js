@@ -855,7 +855,9 @@ function cleanContent(body) {
     if (typeof b.shareMessage !== 'string') return { error: 'Share message must be text.' };
     const m = b.shareMessage.replace(/\r\n?/g, '\n').trim();
     if (m.length > SHARE_MAX) return { error: `Share message must be ${SHARE_MAX} characters or less.` };
-    if (/[\u0000-\u0009\u000B-\u001F\u007F]/.test(m)) return { error: 'Share message has characters that aren\'t allowed.' };
+    // Control chars (C0 except \n, DEL, C1), line/paragraph separators, bidi overrides (could disguise the link),
+    // and lone surrogates (encodeURIComponent throws on them, breaking the sms: link).
+    if (/[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069]|\p{Cs}/u.test(m)) return { error: 'Share message has characters that aren\'t allowed.' };
     out.shareMessage = m === SHARE_DEFAULT ? '' : m; // '' = use the default (follows future default changes)
   }
   if ('installPrompt' in b) {
