@@ -1,0 +1,46 @@
+/* Printable seating chart + escort-card list (/admin/seating/print). Letter portrait, wedding colors. */
+@page { size: letter portrait; margin: 0.5in; }
+.sp-body { background: #E9E6E0; margin: 0; padding: 12px 12px 32px; overflow-x: hidden; line-height: 1.4; color: var(--ink); }
+.sp-bar { max-width: 8.5in; margin: 0 auto 14px; font-size: 15px; }
+.sp-bar-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sp-back { color: var(--sage-dark); text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
+.sp-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.sp-kinds a { padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink); text-decoration: none; font-size: 14px; }
+.sp-kinds a[aria-current] { background: var(--sage); border-color: var(--sage); color: var(--on-primary); }
+.sp-note { margin: 8px 0 0; color: #6D5023; background: #FBF0DA; border: 1px solid #EED9AE; border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+
+.sp-sheet { max-width: 8.5in; margin: 0 auto; background: var(--paper); box-shadow: 0 6px 24px rgba(0,0,0,.12); padding: 32px 26px 40px;
+  box-sizing: border-box; border: 1px solid var(--gold); outline: 1px solid var(--gold); outline-offset: -7px;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.sp-head { text-align: center; margin-bottom: 18px; }
+.sp-eyebrow { font-size: 12px; letter-spacing: .32em; text-transform: uppercase; color: var(--gold-ink); }
+.sp-names { font-family: var(--serif); font-weight: 300; font-size: clamp(32px, 7vw, 48px); line-height: 1.05; color: var(--sage-dark); margin: 6px 0 4px; overflow-wrap: anywhere; }
+.sp-when { color: var(--muted); font-size: 15px; letter-spacing: .04em; }
+.sp-rule { width: 110px; height: 1px; background: var(--gold); margin: 14px auto 0; }
+.sp-none { text-align: center; color: var(--muted); font-family: var(--serif); font-size: 20px; }
+
+.sp-side { margin-top: 18px; }
+.sp-side h2 { font-family: var(--serif); font-weight: 400; font-size: 24px; color: var(--sage-dark); text-align: center; margin: 0 0 10px; overflow-wrap: anywhere; }
+.sp-tables { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: 10px; }
+.sp-t { border: 1px solid var(--line); border-top: 3px solid var(--gold); border-radius: 8px; padding: 10px 12px; background: #fff; break-inside: avoid; page-break-inside: avoid; min-width: 0; }
+.sp-t h3 { font-family: var(--serif); font-weight: 400; font-size: 22px; margin: 0; color: var(--sage-dark); overflow-wrap: anywhere; }
+.sp-cap { font-size: 12px; color: var(--muted); letter-spacing: .06em; margin-bottom: 6px; }
+.sp-t ul { list-style: none; padding: 0; margin: 0; font-size: 15px; }
+.sp-t li { padding: 2px 0; overflow-wrap: anywhere; }
+.sp-t li span { color: var(--muted); font-size: 13px; }
+.sp-t li i { color: var(--muted); font-size: 12px; }
+.sp-empty { color: var(--muted); }
+
+.sp-escort { list-style: none; padding: 0; margin: 0; columns: 2 260px; column-gap: 28px; font-size: 16px; }
+.sp-escort li { display: flex; align-items: baseline; gap: 6px; padding: 4px 0; break-inside: avoid; page-break-inside: avoid; min-width: 0; }
+.sp-escort .nm { font-family: var(--serif); font-size: 19px; min-width: 0; overflow-wrap: anywhere; }
+.sp-escort .nm small { font-family: var(--sans); font-size: 12px; color: var(--muted); }
+.sp-escort .dots { flex: 1 1 12px; border-bottom: 1px dotted var(--line); transform: translateY(-4px); min-width: 12px; }
+.sp-escort .tb { flex: none; color: var(--sage-dark); max-width: 45%; text-align: right; overflow-wrap: anywhere; }
+
+@media print {
+  .sp-body { background: #fff; padding: 0; }
+  .sp-bar { display: none; }
+  .sp-sheet { box-shadow: none; max-width: none; border: 0; outline: 0; padding: 0; }
+  .sp-t { background: #fff; }
+}

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>{{TITLE}}</title>
+<meta name="build" content="{{BUILD}}">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v={{ICON_V}}">
+<link rel="preload" href="/fonts/cormorant-garamond-latin-300-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/style.css?v=19">
+<link rel="stylesheet" href="/css/seating-print.css?v=19">
+{{THEME}}
+</head>
+<body class="sp-body sp-{{KIND}}">
+<div class="sp-bar">
+  <div class="sp-bar-row">
+    <a class="sp-back" href="/admin#seating">← Admin</a>
+    <button type="button" class="btn btn-sm" id="sp-print">Print</button>
+  </div>
+  <nav class="sp-kinds" aria-label="What to print">
+    <a href="/admin/seating/print?kind=chart"{{CHART_CUR}}>Seating chart</a>
+    <a href="/admin/seating/print?kind=escort"{{ESCORT_CUR}}>Escort cards (A–Z)</a>
+  </nav>
+  {{NOTE}}
+</div>
+<main class="sp-sheet">
+  <header class="sp-head">
+    <div class="sp-eyebrow">{{HEADING}}</div>
+    <h1 class="sp-names">{{COUPLE}}</h1>
+    <div class="sp-when">{{WHEN}}</div>
+    <div class="sp-rule" aria-hidden="true"></div>
+  </header>
+  {{BODY}}
+</main>
+<script src="/js/seating-print.js?v=19" defer></script>
+</body>
+</html>

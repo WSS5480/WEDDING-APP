@@ -14,6 +14,7 @@ const importer = require('./lib/importer');
 const florals = require('./lib/florals');
 const qr = require('./lib/qr');
 const appicon = require('./lib/appicon');
+const seating = require('./lib/seating');
 
 const PORT = process.env.PORT || 3000;
 const DEFAULT_PIN = '2026';
@@ -526,10 +527,17 @@ app.post('/api/rsvp', wrap(async (req, res) => {
   const d = v.data;
   const editToken = typeof req.body.editToken === 'string' ? req.body.editToken.slice(0, 64) : '';
 
+  // Personal invite link (/rsvp?g=TOKEN): links this RSVP to the invited party; a party that already replied
+  // updates its reply. Unknown/deleted tokens are ignored (it's then a normal RSVP).
+  const guestToken = typeof req.body.guestToken === 'string' && seating.TOKEN_RE.test(req.body.guestToken) ? req.body.guestToken : '';
   let target = null;
   if (editToken) {
     const r = await db.q(`SELECT id FROM rsvps WHERE edit_token=$1`, [editToken]);
     target = r.rows[0] || null;
+  }
+  if (!target && guestToken) {
+    const g = await seating.guestByToken(guestToken);
+    if (g && g.rsvp_id) target = { id: g.rsvp_id };
   }
   if (!target && d.phone) {
     // Same phone only updates when the name also matches; otherwise a stranger could overwrite a guest's RSVP.
@@ -571,6 +579,8 @@ app.post('/api/rsvp', wrap(async (req, res) => {
     const del = await db.q(`DELETE FROM sms_optouts WHERE phone=$1 RETURNING phone`, [d.phone]);
     if (del.rows.length) prev = null;
   }
+  // Seating chart / guest list: link the reply to its invited party (a failure never fails the RSVP).
+  try { await seating.linkRsvp(row.id, guestToken); } catch (e) { console.error('[seating] link rsvp', e.message); }
   res.json({ ok: true, updated: !!target, rsvp: rsvpOut(row) });
   maybeConfirmOptIn(prev, { id: row.id, name: d.name, phone: d.phone, sms_opt_in: d.sms_opt_in }, c);
 }));
@@ -579,6 +589,14 @@ app.get('/api/rsvp/:token', wrap(async (req, res) => {
   const r = await db.q(`SELECT ${RSVP_FIELDS} FROM rsvps WHERE edit_token=$1`, [String(req.params.token).slice(0, 64)]);
   if (!r.rows.length) return bad(res, 'We couldn\'t find that RSVP. You can submit a new one below.', 404);
   res.set('Cache-Control', 'no-store').json({ rsvp: rsvpOut(r.rows[0]) });
+}));
+
+// Personal invite link: only the party name + invited size (never phone, email or the text opt-in).
+app.get('/api/rsvp/guest/:token', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const g = await seating.guestByToken(String(req.params.token));
+  if (!g) return bad(res, 'We couldn\'t find that invitation link — you can still RSVP below.', 404);
+  res.json({ guest: { name: g.name, partySize: g.party_size, replied: !!g.rsvp_id } });
 }));
 
 // Photos
@@ -757,6 +775,7 @@ app.post('/api/admin/rsvps', wrap(async (req, res) => {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'admin') RETURNING id`,
       [d.name, d.phone, d.email, d.attending, d.party_size, d.guest_names, d.meal, d.dietary, d.song, d.message, d.sms_opt_in,
         crypto.randomBytes(18).toString('base64url')]);
+    try { await seating.linkRsvp(r.rows[0].id, null); } catch (e) { console.error('[seating] link rsvp', e.message); }
     res.json({ ok: true, id: r.rows[0].id });
     maybeConfirmOptIn(null, { id: r.rows[0].id, name: d.name, phone: d.phone, sms_opt_in: d.sms_opt_in }, c);
   } catch (e) {
@@ -779,6 +798,7 @@ app.put('/api/admin/rsvps/:id', wrap(async (req, res) => {
       [d.name, d.phone, d.email, d.attending, d.party_size, d.guest_names, d.meal, d.dietary, d.song, d.message, d.sms_opt_in,
         parseInt(req.params.id, 10)]);
     if (!r.rows.length) return bad(res, 'Guest not found.', 404);
+    try { await seating.linkRsvp(r.rows[0].id, null); } catch (e) { console.error('[seating] link rsvp', e.message); }
     res.json({ ok: true });
     const o = r.rows[0];
     maybeConfirmOptIn({ sms_opt_in: o.old_opt_in, phone: o.old_phone }, { id: o.id, name: d.name, phone: d.phone, sms_opt_in: d.sms_opt_in }, c);
@@ -859,6 +879,17 @@ function cleanContent(body) {
     // and lone surrogates (encodeURIComponent throws on them, breaking the sms: link).
     if (/[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069]|\p{Cs}/u.test(m)) return { error: 'Share message has characters that aren\'t allowed.' };
     out.shareMessage = m === SHARE_DEFAULT ? '' : m; // '' = use the default (follows future default changes)
+  }
+  if ('remindMessage' in b) {
+    if (typeof b.remindMessage !== 'string') return { error: 'Reminder message must be text.' };
+    const m = b.remindMessage.replace(/\r\n?/g, '\n').trim();
+    if (m.length > seating.REMIND_MAX) return { error: `Reminder message must be ${seating.REMIND_MAX} characters or less.` };
+    if (/[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069]|\p{Cs}/u.test(m)) return { error: 'Reminder message has characters that aren\'t allowed.' };
+    out.remindMessage = m === seating.REMIND_DEFAULT ? '' : m;
+  }
+  if ('seatingView' in b) {
+    if (!(b.seatingView === null || ['floor', 'columns', 'auto'].includes(b.seatingView))) return { error: 'Seating view must be floor, columns or auto.' };
+    out.seatingView = b.seatingView;
   }
   if ('installPrompt' in b) {
     if (typeof b.installPrompt !== 'boolean') return { error: 'The home-screen popup setting must be on or off.' };
@@ -1244,6 +1275,194 @@ app.get('/api/admin/sms/optouts', wrap(async (req, res) => {
   res.json({ optouts: r.rows });
 }));
 
+// ---------- Seating chart + invited-guest list (lib/seating.js) ----------
+function weddingDateText(c) {
+  const at = weddingAt(c);
+  return at ? 'on ' + new Date(at).toLocaleDateString('en-US', { timeZone: U.isValidTz(c.timezone) ? c.timezone : 'America/Chicago', month: 'long', day: 'numeric', year: 'numeric' }) : '';
+}
+const send = (res, out) => (out && out.error ? res.status(out.code || 400).json({ error: out.error, ...(out.free != null ? { free: out.free } : {}) }) : res.json({ ok: true, ...out }));
+const idParam = (req, res) => { const id = seating.parseId(req.params.id); if (!id) bad(res, 'Bad id.'); return id; };
+
+app.get('/api/admin/seating/version', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store').json({ v: await seating.version() });
+}));
+app.get('/api/admin/seating', wrap(async (req, res) => {
+  const [v, st, c, undoInfo] = await Promise.all([seating.version(), seating.loadAll(), db.getContent(), seating.undoInfo()]);
+  const base = baseUrl(req);
+  st.guests.forEach((g) => { g.link = `${base}/rsvp?g=${g.token}`; });
+  res.set('Cache-Control', 'no-store').json({
+    v, ...st,
+    changes: await seating.changesSinceReorder(st.guests),
+    undo: undoInfo,
+    view: ['floor', 'columns', 'auto'].includes(c.seatingView) ? c.seatingView : null,
+    remindMessage: typeof c.remindMessage === 'string' ? c.remindMessage : '',
+    remindDefault: seating.REMIND_DEFAULT,
+    couple: coupleName(c), brideName: c.brideName || '', partnerName: c.partnerName || '', dateText: weddingDateText(c),
+    texting: sms.twilioConfigured(),
+  });
+}));
+
+app.post('/api/admin/guests', wrap(async (req, res) => {
+  const v = seating.cleanGuest(req.body);
+  if (v.error) return bad(res, v.error);
+  send(res, await seating.addGuest(v.data));
+}));
+app.put('/api/admin/guests/:id', wrap(async (req, res) => {
+  const id = idParam(req, res); if (!id) return;
+  const v = seating.cleanGuest(req.body);
+  if (v.error) return bad(res, v.error);
+  send(res, await seating.updateGuest(id, v.data));
+}));
+app.delete('/api/admin/guests/:id', wrap(async (req, res) => {
+  const id = idParam(req, res); if (!id) return;
+  send(res, await seating.deleteGuest(id));
+}));
+app.put('/api/admin/guests/:id/status', wrap(async (req, res) => {
+  const id = idParam(req, res); if (!id) return;
+  const v = seating.cleanMark(req.body);
+  if (v.error) return bad(res, v.error);
+  send(res, await seating.markGuest(id, v.data));
+}));
+app.put('/api/admin/guests/:id/lock', wrap(async (req, res) => {
+  const id = idParam(req, res); if (!id) return;
+  const v = seating.cleanLock(req.body);
+  if (v.error) return bad(res, v.error);
+  send(res, await seating.lockGuest(id, v.data.locked));
+}));
+app.post('/api/admin/guests/import', wrap(async (req, res) => {
+  const e = seating.onlyKeys(req.body, ['text']);
+  if (e) return bad(res, e);
+  const p = seating.parseImport(req.body.text, await db.getContent());
+  if (p.error) return bad(res, p.error);
+  const out = await seating.importGuests(p.rows);
+  res.json({ ok: true, ...out, errors: [...p.errors, ...out.errors].sort((a, b) => a.line - b.line) });
+}));
+// Reminder taps are tracked so the list shows who was reminded and when.
+app.post('/api/admin/guests/reminded', wrap(async (req, res) => {
+  const e = seating.onlyKeys(req.body, ['ids', 'via']);
+  if (e) return bad(res, e);
+  const ids = req.body.ids;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 2000 || !ids.every((x) => Number.isInteger(x) && x > 0 && x < 2 ** 31)) return bad(res, 'ids must be a list of guest ids.');
+  if (!['text', 'copy', 'copyall'].includes(req.body.via)) return bad(res, 'via must be text, copy or copyall.');
+  res.json({ ok: true, marked: await seating.markReminded([...new Set(ids)]) });
+}));
+// Twilio reminders ONLY to no-response guests whose number already opted in to texts (and never replied STOP).
+// Everyone else is reminded from the couple's own phone (sms: links) — they never agreed to texts from us.
+app.post('/api/admin/guests/remind-sms', wrap(async (req, res) => {
+  const e = seating.onlyKeys(req.body, ['ids']);
+  if (e) return bad(res, e);
+  if (!sms.twilioConfigured()) return bad(res, 'Texting isn\'t connected.');
+  const c = await db.getContent();
+  const st = await seating.loadAll();
+  let list = st.guests.filter((g) => g.status === 'none' && g.smsOk && g.phone);
+  if (req.body.ids !== undefined) {
+    if (!Array.isArray(req.body.ids) || !req.body.ids.every((x) => Number.isInteger(x) && x > 0)) return bad(res, 'ids must be a list of guest ids.');
+    const want = new Set(req.body.ids);
+    list = list.filter((g) => want.has(g.id));
+  }
+  if (!list.length) return bad(res, 'Nobody to text — no-response guests who opted in to texts: 0.');
+  const base = baseUrl(req);
+  const vars = (g) => ({ name: g.name, couple: coupleName(c), date: weddingDateText(c), link: `${base}/rsvp?g=${g.token}` });
+  const recipients = list.map((g) => ({ id: null, name: g.name, phone: g.phone, message: seating.remindText(c.remindMessage, vars(g)) }));
+  const batchId = await sms.startBatch({ kind: 'remind', message: seating.remindText(c.remindMessage, { ...vars(list[0]), name: '{name}', link: base + '/rsvp?g=…' }), recipients });
+  await seating.markReminded(list.map((g) => g.id));
+  res.json({ ok: true, batchId, recipientCount: recipients.length });
+}));
+
+app.post('/api/admin/seating/tables', wrap(async (req, res) => {
+  const v = seating.cleanTable(req.body, false);
+  if (v.error) return bad(res, v.error);
+  send(res, await seating.addTable(v.data));
+}));
+app.put('/api/admin/seating/tables/:id', wrap(async (req, res) => {
+  const id = idParam(req, res); if (!id) return;
+  const v = seating.cleanTable(req.body, true);
+  if (v.error) return bad(res, v.error);
+  send(res, await seating.updateTable(id, v.data));
+}));
+app.delete('/api/admin/seating/tables/:id', wrap(async (req, res) => {
+  const id = idParam(req, res); if (!id) return;
+  send(res, await seating.deleteTable(id));
+}));
+app.put('/api/admin/seating/assign', wrap(async (req, res) => {
+  const v = seating.cleanAssign(req.body);
+  if (v.error) return bad(res, v.error);
+  send(res, await seating.assign(v.data));
+}));
+app.post('/api/admin/seating/swap', wrap(async (req, res) => {
+  const v = seating.cleanSwap(req.body);
+  if (v.error) return bad(res, v.error);
+  send(res, await seating.swap(v.data));
+}));
+app.post('/api/admin/seating/auto', wrap(async (req, res) => {
+  const v = seating.cleanAuto(req.body);
+  if (v.error) return bad(res, v.error);
+  send(res, await seating.autoSeat(v.data));
+}));
+app.post('/api/admin/seating/reorder', wrap(async (req, res) => {
+  const v = seating.cleanReorder(req.body);
+  if (v.error) return bad(res, v.error);
+  send(res, await seating.reorder(v.data));
+}));
+app.post('/api/admin/seating/undo', wrap(async (req, res) => {
+  const e = seating.onlyKeys(req.body || {}, []);
+  if (e) return bad(res, e);
+  send(res, await seating.undo());
+}));
+
+// Printable seating chart (tables + names) and alphabetical escort-card list, in the wedding theme.
+// "Can't make it" parties are left off both.
+const sortKey = (n) => String(n).replace(/^the\s+/i, '').toLowerCase();
+app.get('/admin/seating/print', wrap(async (req, res) => {
+  if (!(await isAdmin(req))) return res.redirect(302, '/admin#seating');
+  const kind = req.query.kind === 'escort' ? 'escort' : 'chart';
+  const c = await db.getContent();
+  const st = await seating.loadAll();
+  const couple = coupleName(c);
+  const esc = U.escHtml;
+  const sideLabel = { bride: `Bride side${c.brideName ? ' · ' + c.brideName : ''}`, groom: `Groom side${c.partnerName ? ' · ' + c.partnerName : ''}`, both: 'Both sides' };
+  const byId = new Map(st.tables.map((t) => [t.id, t]));
+  const left = st.guests.filter((g) => g.status === 'no' && g.seated).length;
+  let body = '';
+  if (kind === 'chart') {
+    for (const side of ['bride', 'groom', 'both']) {
+      const ts = st.tables.filter((t) => t.side === side);
+      if (!ts.length) continue;
+      body += `<section class="sp-side"><h2>${esc(sideLabel[side])}</h2><div class="sp-tables">`;
+      for (const t of ts) {
+        const ppl = st.guests.filter((g) => g.status !== 'no').flatMap((g) => g.seats.filter((s) => s.tableId === t.id).map((s) => ({ g, n: s.seats })));
+        const used = ppl.reduce((n, x) => n + x.n, 0);
+        body += `<article class="sp-t"><h3>${esc(t.name)}</h3><div class="sp-cap">${used} of ${t.capacity} seats</div><ul>` +
+          (ppl.length ? ppl.sort((a, b) => sortKey(a.g.name).localeCompare(sortKey(b.g.name))).map((x) => `<li>${esc(x.g.name)}${x.n > 1 ? ` <span>(${x.n})</span>` : ''}${x.g.status === 'none' ? ' <i>no reply yet</i>' : ''}</li>`).join('') : '<li class="sp-empty">—</li>') +
+          `</ul></article>`;
+      }
+      body += `</div></section>`;
+    }
+    if (!st.tables.length) body = '<p class="sp-none">No tables yet — build the chart in Admin → Seating.</p>';
+  } else {
+    const rows = st.guests.filter((g) => g.status !== 'no' && g.seated)
+      .sort((a, b) => sortKey(a.name).localeCompare(sortKey(b.name)))
+      .map((g) => `<li><span class="nm">${esc(g.name)}${g.seated > 1 ? ` <small>(${g.seated})</small>` : ''}</span><span class="dots" aria-hidden="true"></span><span class="tb">${g.seats.map((s) => esc((byId.get(s.tableId) || {}).name || '')).join(', ')}</span></li>`);
+    body = rows.length ? `<ol class="sp-escort">${rows.join('')}</ol>` : '<p class="sp-none">Nobody is seated yet — build the chart in Admin → Seating.</p>';
+  }
+  const vars = {
+    TITLE: esc(`${couple} · ${kind === 'chart' ? 'Seating chart' : 'Escort cards'}`),
+    THEME: `<style id="theme">${theme.themeCss(c.colors)}</style>`,
+    KIND: kind,
+    COUPLE: esc(couple),
+    HEADING: kind === 'chart' ? 'Seating chart' : 'Find your table',
+    WHEN: esc(weddingDateText(c).replace(/^on /, '')),
+    BODY: body,
+    NOTE: left ? `<p class="sp-note">${left} part${left === 1 ? 'y' : 'ies'} who can't make it ${left === 1 ? 'is' : 'are'} left off. Tap Reorder in Admin → Seating to free their seats.</p>` : '',
+    CHART_CUR: kind === 'chart' ? ' aria-current="page"' : '',
+    ESCORT_CUR: kind === 'escort' ? ' aria-current="page"' : '',
+    ICON_V: appicon.version(c),
+    BUILD,
+  };
+  const html = readHtml('seating-print.html').replace(/{{([A-Z_]+)}}/g, (m, k) => (k in vars ? vars[k] : m));
+  res.set('Cache-Control', 'no-store').type('html').send(html);
+}));
+
 // Photos admin
 app.get('/api/admin/photos', wrap(async (req, res) => {
   // No params → every album photo (Photos tab). ?limit=&before= → one page (album picker), newest first.
@@ -1462,6 +1681,7 @@ app.use((req, res) => res.status(404).type('html').send(
   '<h1 style="font-weight:400;color:#5E6B4E">Page not found</h1><p><a href="/" style="color:#B8975A">Back to the wedding site</a></p>'));
 
 db.init()
+  .then(() => seating.backfill().then((n) => { if (n) console.log(`[seating] linked ${n} existing RSVPs to the guest list`); }))
   .then(() => {
     app.listen(PORT, () => {
       console.log(`Wedding site listening on :${PORT}${PIN_IS_DEFAULT ? ' (WARNING: ADMIN_PIN not set, using default)' : ''}`);

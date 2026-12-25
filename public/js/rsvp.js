@@ -6,6 +6,7 @@
   let attending = null;
   let party = 1;
   let editToken = '';
+  let guestToken = ''; // personal invite link /rsvp?g=TOKEN (links this reply to the invited party)
   let maxParty = 6;
 
   function setAttending(v) {
@@ -88,6 +89,7 @@
           guestNames: attending ? $('guestNames').value : '', meal: attending ? $('meal').value : '',
           dietary: attending ? $('dietary').value : '', song: attending ? $('song').value : '',
           message: $('message').value, smsOptIn: $('smsOptIn').checked, editToken,
+          ...(guestToken ? { guestToken } : {}),
         },
       });
       editToken = out.rsvp.editToken;
@@ -134,6 +136,21 @@
     $('form').classList.remove('hidden');
 
     const params = new URLSearchParams(location.search);
+    const g = params.get('g');
+    if (g && /^[A-Za-z0-9_-]{16,64}$/.test(g) && !params.get('edit')) {
+      // Personal invite: prefill the NAME only. Phone and the text opt-in box stay empty/unchecked — consent
+      // must come from the guest ticking it themselves.
+      try {
+        const out = await api('/api/rsvp/guest/' + encodeURIComponent(g));
+        guestToken = g;
+        if (!$('name').value) $('name').value = out.guest.name;
+        const note = $('editing-note');
+        note.textContent = out.guest.replied
+          ? `Welcome back, ${out.guest.name}! You've already replied — sending this again updates your RSVP.`
+          : `Welcome, ${out.guest.name}! Your invitation is for ${out.guest.partySize} ${out.guest.partySize === 1 ? 'guest' : 'guests'}.`;
+        note.classList.remove('hidden');
+      } catch (e) { /* unknown link: a normal RSVP */ }
+    }
     const tok = params.get('edit');
     if (tok) {
       try {

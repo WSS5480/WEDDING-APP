@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
 
   const TABS = [
-    ['dash', 'Dashboard'], ['guests', 'Guests'], ['updates', 'Updates & Texts'], ['qr', 'QR Code'], ['content', 'Site Content'],
+    ['dash', 'Dashboard'], ['guests', 'Guests'], ['seating', 'Seating'], ['updates', 'Updates & Texts'], ['qr', 'QR Code'], ['content', 'Site Content'],
     ['party', 'Wedding Party'], ['registry', 'Registry'], ['photos', 'Photos'], ['settings', 'Settings'],
   ];
   const TZS = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles',
@@ -192,13 +192,14 @@
     if (S.dirty && !confirm('You have unsaved changes. Leave without saving?')) return;
     setDirty(false);
     clearInterval(S.pollTimer);
+    if (SEAT) SEAT.stop(); // live seating updates only run while the Seating tab is open
     S.tab = tab;
     if (!fromHash) history.replaceState(null, '', '#' + tab);
     document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.id === 'tab-' + tab)));
     const v = clear(view());
     v.append(loading());
     window.scrollTo(0, 0);
-    return ({ dash: renderDash, guests: renderGuests, updates: renderUpdates, qr: renderQr, content: renderContent, party: renderParty, registry: renderRegistry, photos: renderPhotos, settings: renderSettings })[tab]()
+    return ({ dash: renderDash, guests: renderGuests, seating: () => SEAT.render(), updates: renderUpdates, qr: renderQr, content: renderContent, party: renderParty, registry: renderRegistry, photos: renderPhotos, settings: renderSettings })[tab]()
       .catch((e) => { clear(view()).append(errBox(e.message)); });
   }
 
@@ -213,6 +214,9 @@
     window.scrollTo(0, 0);
     Promise.resolve(build(body)).catch((e) => body.append(errBox(e.message)));
   }
+
+  // ---------- seating (public/js/seating.js builds the tab from these helpers) ----------
+  const SEAT = window.SeatingTab ? window.SeatingTab({ view, aapi, modal, drill, btn, panel, field, input, pill, busy, head, loading, errBox, go, fmtShort, getTab: () => S.tab }) : null;
 
   // ---------- dashboard ----------
   async function loadRsvps() { S.rsvps = (await aapi('/api/admin/rsvps')).rsvps; return S.rsvps; }
@@ -349,6 +353,8 @@
     S.content = c.content;
     const v = clear(view());
     v.append(head('Guests', btn('+ Add guest', () => guestForm(null)), el('a', { class: 'btn btn-ghost btn-sm', href: '/admin/export.csv' }, 'Export CSV')));
+    v.append(el('div', { class: 'banner info' }, el('div', null, 'These are the RSVPs that came in. Your full invited list (with sides, tables, reminders) is in ',
+      el('a', { href: '#seating', onclick: (e) => { e.preventDefault(); go('seating'); } }, 'Seating → Guest list'), '.')));
     const search = input('search', '', { placeholder: 'Search name, phone, email…', 'aria-label': 'Search guests' });
     search.type = 'search';
     const filter = el('select', { 'aria-label': 'Filter guests' },
@@ -422,7 +428,7 @@
       const { batch, log } = await aapi('/api/admin/sms/batches/' + id);
       b.append(panel(null, null,
         el('div', { class: 'pills', style: 'margin:0 0 10px' }, pill(`${batch.sent} sent`, 'yes'), pill(`${batch.failed} failed`, batch.failed ? 'red' : 'no'), pill(`${batch.total} total`), batch.done ? null : pill('Still sending', 'gold')),
-        el('div', { class: 'small muted' }, fmtShort(batch.created_at) + (batch.kind === 'blast' ? ' · Text-only message' : ' · Site update')),
+        el('div', { class: 'small muted' }, fmtShort(batch.created_at) + (batch.kind === 'blast' ? ' · Text-only message' : batch.kind === 'remind' ? ' · RSVP reminder' : ' · Site update')),
         el('p', { style: 'white-space:pre-wrap;margin:8px 0 0' }, batch.message)));
       const failed = log.filter((l) => l.status !== 'sent');
       const sel = el('select', { 'aria-label': 'Show' }, el('option', { value: 'failed' }, `Failed (${failed.length})`), el('option', { value: 'all' }, `Everyone (${log.length})`));
