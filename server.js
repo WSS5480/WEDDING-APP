@@ -15,6 +15,9 @@ const florals = require('./lib/florals');
 const qr = require('./lib/qr');
 const appicon = require('./lib/appicon');
 const seating = require('./lib/seating');
+const imaging = require('./lib/imaging');
+// tw/mw = widths of the grid sizes, only once a photo has them (the browser builds its srcset from these).
+const PHOTO_TWMW = `CASE WHEN variants=${imaging.VARIANTS_V} THEN thumb_w END AS tw, CASE WHEN variants=${imaging.VARIANTS_V} THEN medium_w END AS mw`;
 
 const PORT = process.env.PORT || 3000;
 const DEFAULT_PIN = '2026';
@@ -447,7 +450,7 @@ app.get('/api/site', wrap(async (req, res) => {
   const c = await db.getContent();
   const [updates, photos, count, party] = await Promise.all([
     db.q(`SELECT id, body, created_at FROM updates ORDER BY created_at DESC, id DESC LIMIT 30`),
-    db.q(`SELECT id, uploader, caption, width, height FROM photos WHERE kind='album' AND approved ORDER BY id DESC LIMIT 8`),
+    db.q(`SELECT id, uploader, caption, width, height, ${PHOTO_TWMW} FROM photos WHERE kind='album' AND approved ORDER BY id DESC LIMIT 8`),
     db.q(`SELECT count(*)::int AS n FROM photos WHERE kind='album' AND approved`),
     partyList(),
   ]);
@@ -613,7 +616,7 @@ app.get('/api/photos', wrap(async (req, res) => {
   const before = parseInt(req.query.before, 10);
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 24, 1), 60);
   const r = await db.q(
-    `SELECT id, uploader, caption, width, height, created_at FROM photos
+    `SELECT id, uploader, caption, width, height, created_at, ${PHOTO_TWMW} FROM photos
       WHERE kind='album' AND approved ${Number.isFinite(before) ? 'AND id < $2' : ''}
       ORDER BY id DESC LIMIT $1`,
     Number.isFinite(before) ? [limit + 1, before] : [limit + 1]
@@ -623,6 +626,13 @@ app.get('/api/photos', wrap(async (req, res) => {
 }));
 
 const photoLimiter = U.rateLimiter({ windowMs: 10 * 60 * 1000, max: 30 });
+// Long-edge limits per kind for the server-side re-encode (album also gets the 1000px medium size for the grid).
+const PHOTO_SIZES = {
+  album: { max: 2560, medium: 1000, thumb: 600 },
+  hero: { max: 2560, medium: 0, thumb: 600 },
+  watermark: { max: 2000, medium: 0, thumb: 600 },
+  party: { max: 600, medium: 0, thumb: 300, square: true },
+};
 async function savePhoto(req, kind, approved) {
   const full = req.files && req.files.full && req.files.full[0];
   const thumb = req.files && req.files.thumb && req.files.thumb[0];
@@ -630,12 +640,22 @@ async function savePhoto(req, kind, approved) {
   const mime = sniffImage(full.buffer);
   if (!mime) return { error: 'That file isn\'t a supported image (JPEG, PNG or WebP).' };
   const thumbBuf = thumb && sniffImage(thumb.buffer) ? thumb.buffer : full.buffer;
-  const w = parseInt(req.body.width, 10) || null;
-  const h = parseInt(req.body.height, 10) || null;
+  let row = { full: full.buffer, thumb: thumbBuf, medium: null, mime,
+    width: parseInt(req.body.width, 10) || null, height: parseInt(req.body.height, 10) || null, thumbW: null, mediumW: null, variants: 0 };
+  // Re-encode with sharp (EXIF rotation, ICC kept, light sharpen after downscale, mozjpeg) and make the grid
+  // sizes. If sharp can't read it, the browser's own JPEGs are stored as before — an upload never fails here.
+  if (imaging.available()) {
+    try {
+      const v = await imaging.makeSizes(full.buffer, PHOTO_SIZES[kind] || PHOTO_SIZES.album);
+      row = { full: v.full, thumb: v.thumb, medium: v.medium, mime: v.mime, width: v.width, height: v.height,
+        thumbW: v.thumbW, mediumW: v.mediumW, variants: v.medium ? imaging.VARIANTS_V : 0 };
+    } catch (e) { console.warn(`[photos] ${kind} upload stored as sent (${e.message})`); }
+  }
   const r = await db.q(
-    `INSERT INTO photos(kind, full_data, thumb_data, mime, width, height, uploader, caption, approved)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, approved`,
-    [kind, full.buffer, thumbBuf, mime, w, h, U.clampStr(req.body.name, 60), U.clampStr(req.body.caption, 200), approved]
+    `INSERT INTO photos(kind, full_data, thumb_data, medium_data, mime, width, height, uploader, caption, approved, thumb_w, medium_w, variants)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id, approved`,
+    [kind, row.full, row.thumb, row.medium, row.mime, row.width, row.height, U.clampStr(req.body.name, 60), U.clampStr(req.body.caption, 200), approved,
+      row.thumbW, row.mediumW, kind === 'album' ? row.variants : -1]
   );
   return { photo: r.rows[0] };
 }
@@ -651,18 +671,26 @@ app.post('/api/photos', (req, res, next) => {
   res.json({ ok: true, id: out.photo.id, approved: out.photo.approved });
 }));
 
-app.get('/photo/:id/:size(full|thumb)', wrap(async (req, res) => {
-  const id = parseInt(req.params.id, 10);
-  if (!Number.isFinite(id)) return res.sendStatus(404);
-  const col = req.params.size === 'thumb' ? 'thumb_data' : 'full_data';
-  const r = await db.q(`SELECT ${col} AS data, mime, approved, kind FROM photos WHERE id=$1`, [id]);
+// Sizes: full (never changes for an id), medium (1000px; falls back to full until it's made), thumb (600px once
+// variants=2, else the old 500px one). URLs with ?v=<VARIANTS_V> are cached for a year (immutable) — but only
+// when the bytes sent are that version's; a fallback gets 5 minutes so the real one replaces it soon.
+const PHOTO_COL = { full: 'full_data', thumb: 'thumb_data', medium: 'COALESCE(medium_data, full_data)' };
+app.get('/photo/:id/:size(full|medium|thumb)', wrap(async (req, res) => {
+  if (!/^\d{1,9}$/.test(req.params.id)) return res.sendStatus(404);
+  const id = Number(req.params.id);
+  const size = req.params.size;
+  const r = await db.q(`SELECT ${PHOTO_COL[size]} AS data, mime, approved, kind, variants, medium_data IS NOT NULL AS has_medium FROM photos WHERE id=$1`, [id]);
   const p = r.rows[0];
   if (!p) return res.sendStatus(404);
   const visible = p.approved || ['hero', 'watermark', 'party', 'icon'].includes(p.kind);
   if (!visible && !(await isAdmin(req))) return res.sendStatus(404);
-  res.set('Cache-Control', visible ? 'public, max-age=604800' : 'private, no-store');
+  const exact = size === 'full' || (size === 'medium' ? p.has_medium : p.variants === imaging.VARIANTS_V);
+  const versioned = String(req.query.v || '') === String(imaging.VARIANTS_V);
+  let cc = 'private, no-store';
+  if (visible) cc = versioned && exact ? 'public, max-age=31536000, immutable' : (exact ? 'public, max-age=604800' : 'public, max-age=300');
+  res.set('Cache-Control', cc);
   if (req.query.download) res.set('Content-Disposition', `attachment; filename="wedding-photo-${id}.jpg"`);
-  res.type(req.params.size === 'thumb' ? sniffImage(p.data) || p.mime : p.mime).send(p.data);
+  res.type(size === 'full' ? p.mime : sniffImage(p.data) || p.mime).send(p.data);
 }));
 
 // Watercolor flower images (floral_images). Ids are never reused and the URL carries ?v=, so cache for a year.
@@ -1045,7 +1073,7 @@ app.delete('/api/admin/watermark', wrap(async (req, res) => {
 
 // Use an album photo as the hero / watermark. Copies the bytes into a new hero/watermark row
 // (never a reference), so deleting the album photo later can't break the cover or background.
-// Same size rules as an upload (hero 2400px, watermark 2000px long edge); hidden photos allowed (admin only).
+// Same size rules as an upload (hero 2560px, watermark 2000px long edge); hidden photos allowed (admin only).
 let sharpLib = null;
 try { sharpLib = require('sharp'); } catch { /* optional */ }
 async function copyAlbumPhoto(rawId, kind, maxEdge) {
@@ -1059,20 +1087,20 @@ async function copyAlbumPhoto(rawId, kind, maxEdge) {
   const tooBig = !w || !h || Math.max(w, h) > maxEdge;
   if (sharpLib && tooBig) {
     try {
-      const out = await sharpLib(full, { failOn: 'error', limitInputPixels: 60e6 }).rotate()
-        .resize({ width: maxEdge, height: maxEdge, fit: 'inside', withoutEnlargement: true })
-        .jpeg({ quality: 85, mozjpeg: true }).toBuffer({ resolveWithObject: true });
+      const out = await imaging.serial(() => sharpLib(full, { failOn: 'error', limitInputPixels: 60e6 }).rotate().keepIccProfile()
+        .resize({ width: maxEdge, height: maxEdge, fit: 'inside', withoutEnlargement: true }).sharpen({ sigma: 0.5 })
+        .jpeg({ quality: 88, mozjpeg: true }).toBuffer({ resolveWithObject: true }));
       full = out.data; mime = 'image/jpeg'; w = out.info.width; h = out.info.height;
     } catch (e) { console.warn('[from-photo] resize skipped:', e.message); }
   }
   const ins = await db.q(
-    `INSERT INTO photos(kind, full_data, thumb_data, mime, width, height, uploader, caption, approved)
-     VALUES ($1,$2,$3,$4,$5,$6,'','',true) RETURNING id`, [kind, full, thumb, mime, w, h]);
+    `INSERT INTO photos(kind, full_data, thumb_data, mime, width, height, uploader, caption, approved, variants)
+     VALUES ($1,$2,$3,$4,$5,$6,'','',true,-1) RETURNING id`, [kind, full, thumb, mime, w, h]);
   return { id: ins.rows[0].id };
 }
 
 app.post('/api/admin/hero/from-photo', wrap(async (req, res) => {
-  const out = await copyAlbumPhoto(req.body && req.body.photoId, 'hero', 2400);
+  const out = await copyAlbumPhoto(req.body && req.body.photoId, 'hero', 2560);
   if (out.error) return bad(res, out.error, out.status);
   const c = await db.getContent();
   const old = c.heroPhotoId;
@@ -1476,13 +1504,13 @@ app.get('/admin/seating/print', wrap(async (req, res) => {
 app.get('/api/admin/photos', wrap(async (req, res) => {
   // No params → every album photo (Photos tab). ?limit=&before= → one page (album picker), newest first.
   if (req.query.limit === undefined) {
-    const r = await db.q(`SELECT id, uploader, caption, approved, width, height, created_at FROM photos WHERE kind='album' ORDER BY id DESC`);
+    const r = await db.q(`SELECT id, uploader, caption, approved, width, height, created_at, ${PHOTO_TWMW} FROM photos WHERE kind='album' ORDER BY id DESC`);
     return res.json({ photos: r.rows });
   }
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 24, 1), 60);
   const before = Math.min(parseInt(req.query.before, 10), 2147483647); // int4 id: bigger would make Postgres throw (500)
   const r = await db.q(
-    `SELECT id, uploader, caption, approved, width, height FROM photos
+    `SELECT id, uploader, caption, approved, width, height, ${PHOTO_TWMW} FROM photos
       WHERE kind='album' ${Number.isFinite(before) ? 'AND id < $2' : ''} ORDER BY id DESC LIMIT $1`,
     Number.isFinite(before) ? [limit + 1, before] : [limit + 1]);
   res.json({ photos: r.rows.slice(0, limit), more: r.rows.length > limit });
@@ -1699,6 +1727,8 @@ db.init()
       // Runs in the background after we're listening, so /healthz answers right away.
       if (IMPORT_FILE) setTimeout(() => importer.maybeAutoRun(IMPORT_FILE, importCtx), 1000);
       if (FLORALS_IMPORT_FILE) setTimeout(() => florals.maybeAutoRunFile(FLORALS_IMPORT_FILE, __dirname), 1500);
+      // One-time: medium + sharper thumb for album photos stored before those sizes existed (one at a time).
+      setTimeout(() => imaging.backfill().catch(() => {}), 3000);
     });
   })
   .catch((e) => {

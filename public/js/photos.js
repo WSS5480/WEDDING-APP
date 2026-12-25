@@ -8,14 +8,13 @@
   let current = -1;
 
   // ---------- grid ----------
+  // Drawn width of a tile in #grid.grid.wide (max 1200px): 4 columns from 1040px (290px from 1280px), 3 from 720px,
+  // 2 from 370px, 1 below. Keep in step with style.css .grid if the columns change.
+  const GRID_SIZES = '(min-width: 1280px) 290px, (min-width: 1040px) calc(25vw - 20px), (min-width: 720px) calc(33.3vw - 23px), (min-width: 370px) calc(50vw - 25px), calc(100vw - 40px)';
   function addTile(p) {
     const idx = photos.length;
     photos.push(p);
-    const img = el('img', {
-      src: `/photo/${p.id}/thumb`, loading: 'lazy', decoding: 'async',
-      alt: p.caption || (p.uploader ? `Photo shared by ${p.uploader}` : 'Wedding photo'),
-      width: p.width || null, height: p.height || null,
-    });
+    const img = W.photoImg(p, GRID_SIZES, p.caption || (p.uploader ? `Photo shared by ${p.uploader}` : 'Wedding photo'));
     const done = () => img.classList.add('loaded');
     img.addEventListener('load', done);
     img.addEventListener('error', done);
@@ -62,7 +61,7 @@
     const img = $('lb-img');
     img.style.opacity = '0.3';
     img.onload = () => { img.style.opacity = '1'; };
-    img.src = `/photo/${p.id}/full`;
+    img.src = W.photoUrl(p, 'full');
     img.alt = p.caption || 'Wedding photo';
     $('lb-cap').textContent = p.caption || '';
     $('lb-by').textContent = p.uploader ? `Shared by ${p.uploader}` : '';
@@ -71,7 +70,7 @@
     $('lb-prev').disabled = i === 0;
     $('lb-next').disabled = i === photos.length - 1 && !more;
     // Preload neighbours
-    [i - 1, i + 1].forEach((j) => { if (photos[j]) { const x = new Image(); x.src = `/photo/${photos[j].id}/full`; } });
+    [i - 1, i + 1].forEach((j) => { if (photos[j]) { const x = new Image(); x.src = W.photoUrl(photos[j], 'full'); } });
   }
   function openLb(i) {
     lastFocus = document.activeElement;

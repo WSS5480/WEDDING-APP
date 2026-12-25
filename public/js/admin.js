@@ -701,7 +701,7 @@
       if (!fl) return;
       status.textContent = 'Preparing photo…';
       try {
-        const r = await Uploader.resize(fl, { max: 2400, thumb: 600, quality: 0.85 });
+        const r = await Uploader.resize(fl, { max: 2560 });
         status.textContent = 'Uploading…';
         const out = await Uploader.send('/api/admin/hero', r, {}, (p) => { status.textContent = `Uploading… ${Math.round(p * 100)}%`; });
         setPrev(out.heroUrl);
@@ -1134,7 +1134,7 @@
       if (!fl) return;
       wstatus.textContent = 'Preparing photo…';
       try {
-        const r = await Uploader.resize(fl, { max: 2000, thumb: 500, quality: 0.85 });
+        const r = await Uploader.resize(fl, { max: 2000 });
         wstatus.textContent = 'Uploading…';
         const out = await Uploader.send('/api/admin/watermark', r, {}, (p) => { wstatus.textContent = `Uploading… ${Math.round(p * 100)}%`; });
         wm.url = out.watermarkUrl;
@@ -1270,7 +1270,7 @@
       const fl = pf.files[0];
       if (!fl) return;
       pstat.textContent = 'Preparing photo…';
-      try { pending = await Uploader.resize(fl, { max: 600, thumb: 300, quality: 0.85, square: true }); removePhoto = false; pstat.textContent = 'Photo ready — it uploads when you save.'; } catch (e) { pstat.textContent = e.message; }
+      try { pending = await Uploader.resize(fl, { max: 600, thumb: 300, square: true }); removePhoto = false; pstat.textContent = 'Photo ready — it uploads when you save.'; } catch (e) { pstat.textContent = e.message; }
       pf.value = '';
       drawPrev();
     });
@@ -1522,7 +1522,7 @@
           const d = await aapi('/api/admin/photos?limit=24' + (before ? '&before=' + before : ''));
           if (!d.photos.length && !before) grid.replaceWith(el('div', { class: 'empty-state' }, 'No photos in the album yet. Add some on the Photos tab.'));
           d.photos.forEach((p) => grid.append(el('button', { type: 'button', class: 'pk-item' + (p.approved ? '' : ' off'), 'aria-label': 'Preview photo' + (p.caption ? ': ' + p.caption : ''), onclick: () => preview(p) },
-            el('img', { src: `/photo/${p.id}/thumb`, alt: '', loading: 'lazy' }), p.approved ? null : el('span', { class: 'pk-tag' }, 'Hidden'))));
+            squareImg(p, [[560, 180]], 32, ''), p.approved ? null : el('span', { class: 'pk-tag' }, 'Hidden'))));
           if (d.photos.length) before = d.photos[d.photos.length - 1].id;
           busy(moreBtn, false);
           moreBtn.classList.toggle('hidden', !d.more);
@@ -1535,7 +1535,7 @@
           try { const out = await usePhotoAs(kind, p.id); finish(out); close(); } catch (e) { busy(use, false); toast(e.message); }
         }, 'btn btn-sm');
         clear(pv).append(
-          el('div', { class: kind === 'hero' ? 'pk-prev hero' : 'pk-prev' }, el('img', { src: `/photo/${p.id}/full`, alt: p.caption || 'Selected photo' })),
+          el('div', { class: kind === 'hero' ? 'pk-prev hero' : 'pk-prev' }, el('img', { src: W.photoUrl(p, 'full'), alt: p.caption || 'Selected photo' })),
           el('p', { class: 'small muted' + (p.caption ? '' : ' hidden') }, p.caption || ''), // DOM append(null) would print "null"
           el('div', { class: 'pk-acts' }, btn('All photos', () => { pv.classList.add('hidden'); listView.classList.remove('hidden'); if (box) box.scrollTop = y; }, 'btn btn-ghost btn-sm'), use));
         listView.classList.add('hidden');
@@ -1558,6 +1558,15 @@
     });
   }
 
+  // Square, object-fit: cover tile (album picker, Photos tab): a landscape photo is drawn wider than the box, so
+  // the srcset slot width is the box × aspect ratio. bp = [[minWidth, box px or calc()], …], phoneVw = box on phones.
+  function squareImg(p, bp, phoneVw, alt) {
+    const f = p.width && p.height ? Math.max(1, p.width / p.height) : 1;
+    const slot = (v) => (typeof v === 'number' ? `${Math.round(v * f)}px` : `calc(${v.slice(5, -1)} * ${f.toFixed(3)})`);
+    const sizes = bp.map(([mw, v]) => `(min-width: ${mw}px) ${slot(v)}`).concat(`${Math.round(phoneVw * f)}vw`).join(', ');
+    return W.photoImg(p, sizes, alt);
+  }
+
   async function photosList(b, mode) {
     const { photos } = await aapi('/api/admin/photos');
     const shown = photos.filter((p) => (mode === 'pending' ? !p.approved : mode === 'live' ? p.approved : true));
@@ -1567,7 +1576,7 @@
     const g = el('div', { class: 'pgrid' });
     shown.forEach((p) => {
       const card = el('div', { class: 'pcard' + (p.approved ? '' : ' off') },
-        el('a', { class: 'im', href: `/photo/${p.id}/full`, target: '_blank', rel: 'noopener', 'aria-label': 'Open full photo' }, el('img', { src: `/photo/${p.id}/thumb`, alt: p.caption || 'Photo', loading: 'lazy' })),
+        el('a', { class: 'im', href: W.photoUrl(p, 'full'), target: '_blank', rel: 'noopener', 'aria-label': 'Open full photo' }, squareImg(p, [[960, 265], [620, 'calc((100vw - 44px) / 3)']], 48, p.caption || 'Photo')),
         el('div', { class: 'meta' }, el('div', null, p.approved ? pill('Showing', 'yes') : pill('Hidden', 'gold')), el('div', { class: 'c' }, p.uploader ? `By ${p.uploader}` : 'Guest'), p.caption ? el('div', { class: 'c' }, p.caption) : null),
         el('div', { class: 'acts' },
           el('button', { type: 'button', class: 'ok', onclick: async () => { try { await aapi('/api/admin/photos/' + p.id, { method: 'PUT', json: { approved: !p.approved } }); toast(p.approved ? 'Hidden from album' : 'Approved'); photosList(b, mode); } catch (e) { toast(e.message); } } }, p.approved ? 'Hide' : 'Approve'),

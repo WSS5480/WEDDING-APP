@@ -138,12 +138,14 @@
         el('span', { class: 'sr-only' }, ` for ${r.name} (opens in a new tab)`)))));
   }
 
+  // Drawn width of a tile in .grid.wide inside .wrap (max 980px): 4 columns from 1040px, 3 from 720px, 2 from 370px.
+  const HOME_SIZES = '(min-width: 1040px) 235px, (min-width: 720px) calc(33.3vw - 23px), (min-width: 370px) calc(50vw - 25px), calc(100vw - 40px)';
   function renderPhotos(photos, total) {
     const grid = clear($('photo-grid'));
     $('photos-empty').classList.toggle('hidden', photos.length > 0);
     $('photos-all').textContent = total > 0 ? `See all ${total} photo${total === 1 ? '' : 's'}` : 'Open the album';
     photos.forEach((p) => {
-      const img = el('img', { src: `/photo/${p.id}/thumb`, alt: p.caption || (p.uploader ? `Photo shared by ${p.uploader}` : 'Wedding photo'), loading: 'lazy', decoding: 'async', width: p.width || null, height: p.height || null });
+      const img = W.photoImg(p, HOME_SIZES, p.caption || (p.uploader ? `Photo shared by ${p.uploader}` : 'Wedding photo'));
       const done = () => img.classList.add('loaded');
     img.addEventListener('load', done);
     img.addEventListener('error', done);

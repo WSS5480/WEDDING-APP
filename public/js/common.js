@@ -421,7 +421,39 @@
     setInterval(checkForUpdate, 5 * 60 * 1000);
   }
 
-  window.W = { el, clear, icon, api, fmtTime, fmtDateISO, fmtDay, fmtStamp, paragraphs, mapsUrl, prettyPhone, coupleNode, toast, copyText, initNav, initReveal, fillChrome, applyFlorals, setRefresh, setDirtyCheck, hardReload, checkForUpdate };
+  // Album photo <img> sources. Server sizes: thumb (600px long edge), medium (1000px), full (≤2560; older imports
+  // 2000). tw/mw come from the API once a photo has the new sizes; until then: the old 500px thumb + full.
+  // `sizes` = how wide the tile is drawn, so phones at 2–3× and wide desktops pick a sharp candidate without
+  // pulling the full photo for every tile. ?v= matches lib/imaging.js VARIANTS_V (1-year immutable cache).
+  const PHOTO_V = 2;
+  function photoUrl(p, size) {
+    if (size === 'full') return `/photo/${p.id}/full?v=${PHOTO_V}`;
+    return p.tw && p.mw ? `/photo/${p.id}/${size}?v=${PHOTO_V}` : `/photo/${p.id}/thumb`;
+  }
+  function photoSources(p, sizes) {
+    const fw = p.width && p.height ? Number(p.width) : 0;
+    const list = [];
+    const add = (url, w) => { if (w > 0 && !list.some((c) => c[1] === w)) list.push([url, w]); };
+    let src;
+    if (p.tw && p.mw) {
+      add(photoUrl(p, 'thumb'), p.tw); add(photoUrl(p, 'medium'), p.mw);
+      if (fw > p.mw) add(photoUrl(p, 'full'), fw);
+      src = photoUrl(p, 'medium');
+    } else {
+      src = `/photo/${p.id}/thumb`;
+      if (fw) { add(src, Math.round(fw * Math.min(1, 500 / Math.max(fw, Number(p.height))))); add(photoUrl(p, 'full'), fw); }
+    }
+    // Order matters for lazy images: loading/sizes/srcset before src.
+    return list.length > 1 ? { sizes, srcset: list.map((c) => `${c[0]} ${c[1]}w`).join(', '), src } : { src };
+  }
+  // Grid tile image: lazy, async decode, width/height so the masonry doesn't jump while photos load.
+  function photoImg(p, sizes, alt, extra) {
+    const s = photoSources(p, sizes);
+    return el('img', Object.assign({ loading: 'lazy', decoding: 'async', width: p.width || null, height: p.height || null,
+      alt: alt == null ? '' : alt, sizes: s.sizes, srcset: s.srcset, src: s.src }, extra || {}));
+  }
+
+  window.W = { photoUrl, photoSources, photoImg, el, clear, icon, api, fmtTime, fmtDateISO, fmtDay, fmtStamp, paragraphs, mapsUrl, prettyPhone, coupleNode, toast, copyText, initNav, initReveal, fillChrome, applyFlorals, setRefresh, setDirtyCheck, hardReload, checkForUpdate };
   document.addEventListener('DOMContentLoaded', initNav);
   document.addEventListener('DOMContentLoaded', initPullRefresh);
   document.addEventListener('DOMContentLoaded', initAutoUpdate);
