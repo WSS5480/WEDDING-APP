@@ -531,13 +531,22 @@ app.post('/api/rsvp', wrap(async (req, res) => {
   // updates its reply. Unknown/deleted tokens are ignored (it's then a normal RSVP).
   const guestToken = typeof req.body.guestToken === 'string' && seating.TOKEN_RE.test(req.body.guestToken) ? req.body.guestToken : '';
   let target = null;
+  let viaGuestToken = false;
   if (editToken) {
     const r = await db.q(`SELECT id FROM rsvps WHERE edit_token=$1`, [editToken]);
     target = r.rows[0] || null;
   }
   if (!target && guestToken) {
     const g = await seating.guestByToken(guestToken);
-    if (g && g.rsvp_id) target = { id: g.rsvp_id };
+    if (g && g.rsvp_id) { target = { id: g.rsvp_id }; viaGuestToken = true; }
+  }
+  // The personal link never prefills phone / opt-in (consent stays the guest's own act). So a guest who replied
+  // before and re-submits through it with the phone left blank keeps the phone + text opt-in they already had,
+  // instead of silently losing them. Typing a phone (or a different one) uses exactly what they entered.
+  if (viaGuestToken && !d.phone) {
+    const r = await db.q(`SELECT phone, sms_opt_in FROM rsvps WHERE id=$1`, [target.id]);
+    const old = r.rows[0];
+    if (old && old.phone) { d.phone = old.phone; d.sms_opt_in = !!old.sms_opt_in; }
   }
   if (!target && d.phone) {
     // Same phone only updates when the name also matches; otherwise a stranger could overwrite a guest's RSVP.
@@ -1681,7 +1690,9 @@ app.use((req, res) => res.status(404).type('html').send(
   '<h1 style="font-weight:400;color:#5E6B4E">Page not found</h1><p><a href="/" style="color:#B8975A">Back to the wedding site</a></p>'));
 
 db.init()
-  .then(() => seating.backfill().then((n) => { if (n) console.log(`[seating] linked ${n} existing RSVPs to the guest list`); }))
+  // Never blocks boot: on failure the done-flag isn't set, so the next boot tries again (it skips RSVPs already linked).
+  .then(() => seating.backfill().then((n) => { if (n) console.log(`[seating] linked ${n} existing RSVPs to the guest list`); })
+    .catch((e) => console.error('[seating] backfill failed (will retry next boot):', e.message)))
   .then(() => {
     app.listen(PORT, () => {
       console.log(`Wedding site listening on :${PORT}${PIN_IS_DEFAULT ? ' (WARNING: ADMIN_PIN not set, using default)' : ''}`);

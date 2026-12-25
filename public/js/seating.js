@@ -268,7 +268,7 @@
         tile('st-yes', '✓', 'Attending', people(yes, (g) => g.coming), `${yes.length} part${yes.length === 1 ? 'y' : 'ies'} said yes`, 'Attending', (g) => g.status === 'yes'),
         tile('st-no', '✗', 'Can\'t make it', no.length, `${people(no, (g) => g.partySize)} invited`, 'Can\'t make it', (g) => g.status === 'no'),
         tile('st-none', '○', 'No response', none.length, `${people(none, (g) => g.partySize)} invited · tap to see`, 'No response yet', (g) => g.status === 'none'),
-        tile('st-ns', '◌', 'Not seated', nsPeople, `${d.notSeated.length} part${d.notSeated.length === 1 ? 'y' : 'ies'} need seats`, 'Not seated', (g) => g.status !== 'no' && g.need > g.seated)));
+        tile('st-ns', '◌', 'Not seated', nsPeople, `${d.notSeated.length} part${d.notSeated.length === 1 ? 'y needs' : 'ies need'} seats`, 'Not seated', (g) => g.status !== 'no' && g.need > g.seated)));
       root.append(legend());
 
       const seg = el('div', { class: 'seg st-views', role: 'radiogroup', 'aria-label': 'Seating layout' });
